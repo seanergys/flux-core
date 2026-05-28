@@ -123,7 +123,8 @@ flux_shell_SOURCES = \
 	hwloc.c \
 	rexec.c \
 	env-expand.c \
-	coprocess.c
+	coprocess.c \
+	alloc_request.c
 
 if HAVE_INOTIFY
 flux_shell_SOURCES += oom.c
