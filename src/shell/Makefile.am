@@ -256,6 +256,15 @@ test_mustache_t_LDADD = \
 test_mustache_t_LDFLAGS = \
 	$(test_ldflags)
 
+shell_plugindir = $(libdir)/flux/shell/plugins
+shell_plugin_LTLIBRARIES = plugins/partitioning.la
+plugins_partitioning_la_SOURCES = plugins/partitioning.c
+plugins_partitioning_la_LDFLAGS = \
+    -module \
+    -avoid-version
+plugins_partitioning_la_LIBADD = \
+    $(JANSSON_LIBS)
+
 
 jobdict_test_exchange_tree_t_SOURCES = \
 	jobdict/exchange_tree.c \
