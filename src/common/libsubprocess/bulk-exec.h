@@ -15,8 +15,16 @@
 
 #include <flux/core.h>
 #include <flux/idset.h>
-
+#include "src/common/libczmqcontainers/czmq_containers.h"
 struct bulk_exec;
+
+struct bulk_exec_release_req {
+    char *id;
+    bool completed;
+    bool reported;
+    struct idset *idset;
+    zlist_t *processes;
+};
 
 typedef void (*exec_cb_f)   (struct bulk_exec *, void *arg);
 
