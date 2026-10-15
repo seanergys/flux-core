@@ -348,12 +348,65 @@ static void test_jobspec_corner_case (void)
         if (!job)
             BAIL_OUT ("job_create failed");
 
+        ok (!job->carbon_aware && job->carbon_max_delay < 0.,
+            "new job has no carbon consent or delay bound");
+        /* Loading a malformed jobspec must not retain an old declaration. */
+        job->carbon_aware = 1;
+        job->carbon_max_delay = 30.;
         ret = parse_jobspec (job, filename);
         ok (ret == expected, "job_parse_jobspec passes on %s", filename);
+        ok (!job->carbon_aware && job->carbon_max_delay < 0.,
+            "no carbon bound is invented for %s",
+            filename);
 
         job_destroy (job);
         test++;
     }
+}
+
+static void test_jobspec_invalid_carbon (void)
+{
+    const char *cases[] = {
+        "null",
+        "42",
+        "{\"aware\":true,\"max-delay\":\"invalid\"}",
+        "{\"aware\":\"invalid\",\"max-delay\":30}",
+        "{\"aware\":true}",
+        "{\"aware\":true,\"max-delay\":-1}",
+        "{\"max-delay\":30}",
+        "{\"aware\":false,\"max-delay\":30}",
+        "{\"aware\":true,\"max-delay\":30,\"unknown\":true}",
+        NULL,
+    };
+    json_t *jobspec;
+    json_t *system;
+
+    if (!(jobspec = json_load_file (TEST_SRCDIR "/jobspec/1slot.jobspec",
+                                    0, NULL)))
+        BAIL_OUT ("cannot load carbon parser test jobspec");
+    system = json_object_get (json_object_get (jobspec, "attributes"), "system");
+    for (size_t i = 0; cases[i]; i++) {
+        struct job *job = job_create (NULL, FLUX_JOBID_ANY);
+        json_t *carbon;
+        char *s = NULL;
+
+        if (!job
+            || !(carbon = json_loads (cases[i], JSON_DECODE_ANY, NULL))
+            || json_object_set_new (system, "carbon", carbon) < 0
+            || !(s = json_dumps (jobspec, 0)))
+            BAIL_OUT ("cannot set invalid carbon declaration");
+        job->carbon_aware = 1;
+        job->carbon_max_delay = 30.;
+        ok (job_parse_jobspec_fatal (job, s, NULL) == 0,
+            "carbon=%s does not abort jobspec parsing", cases[i]);
+        ok (!job->carbon_aware && job->carbon_max_delay < 0.,
+            "carbon=%s clears stale consent without partial values", cases[i]);
+        ok (job->ntasks == 1 && job->ncores == 1,
+            "carbon=%s does not hide task and core counts", cases[i]);
+        free (s);
+        job_destroy (job);
+    }
+    json_decref (jobspec);
 }
 
 static void test_jobspec_job_name (void)
@@ -871,6 +924,7 @@ int main (int argc, char *argv[])
     plan (NO_PLAN);
 
     test_jobspec_corner_case ();
+    test_jobspec_invalid_carbon ();
     test_jobspec_job_name ();
     test_jobspec_cwd ();
     test_jobspec_queue ();

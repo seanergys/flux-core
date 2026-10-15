@@ -532,6 +532,8 @@ class TestJob(unittest.TestCase):
             "queue",
             "project",
             "bank",
+            "carbon_aware",
+            "carbon_max_delay",
             "ntasks",
             "ncores",
             "duration",

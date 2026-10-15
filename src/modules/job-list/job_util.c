@@ -129,6 +129,14 @@ static int store_attr (struct job *job,
             return 0;
         val = json_string (job->bank);
     }
+    else if (streq (attr, "carbon_aware")) {
+        val = json_boolean (job->carbon_aware);
+    }
+    else if (streq (attr, "carbon_max_delay")) {
+        if (job->carbon_max_delay < 0.)
+            return 0;
+        val = json_real (job->carbon_max_delay);
+    }
     else if (streq (attr, "ntasks")) {
         /* job->ntasks potentially < 0 if jobspec invalid */
         if (job->ntasks < 0)

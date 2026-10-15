@@ -26,6 +26,7 @@ static const char *attrs[] = {
     "userid", "urgency", "priority", "t_submit",
     "t_depend", "t_priority", "t_sched", "t_run", "t_cleanup", "t_inactive",
     "state", "name", "cwd", "queue", "project", "bank",
+    "carbon_aware", "carbon_max_delay",
     "ntasks", "ncores", "duration", "nnodes",
     "ranks", "nodelist", "success", "exception_occurred",
     "exception_type", "exception_severity",

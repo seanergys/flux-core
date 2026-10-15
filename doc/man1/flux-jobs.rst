@@ -429,6 +429,18 @@ The field names that can be specified are:
 **bank**
    job accounting bank
 
+**carbon_aware**
+   True if the job consented to carbon-aware scheduling, False otherwise.
+   A malformed declaration is reported as False with an absent delay.
+   This reports the declaration, not whether a carbon policy is active.
+
+**carbon_max_delay**
+   maximum carbon-related delay in seconds, empty string if unspecified.
+   Unspecified bounds are omitted from JSON output.
+   Zero means that the job permits no carbon-related delay. The default
+   listing format does not include either carbon field. For example,
+   ``flux jobs -o "{id} {carbon_aware} {carbon_max_delay}"`` shows both.
+
 **ntasks**
    job task count
 

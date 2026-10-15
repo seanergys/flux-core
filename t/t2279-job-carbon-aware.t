@@ -122,4 +122,69 @@ test_expect_success 'bulk submission without options leaves no declaration' '
     done
 '
 
+test_expect_success 'job-list reports consent and its numeric bound' '
+    carbon_id=$(flux submit --urgency=hold --carbon-aware \
+        --carbon-max-delay=6h \
+        --setattr=power.aware=true --setattr=power.min-percent=50 true) &&
+    flux jobs --json $carbon_id >carbon-job.json &&
+    jq -e ".carbon_aware == true and .carbon_max_delay == 21600 and \
+        ((has(\"power_aware\") | not) or \
+         (.power_aware == true and .power_min_percent == 50))" \
+        carbon-job.json &&
+    flux jobs -no "{carbon_aware} {carbon_max_delay:.1f}" $carbon_id \
+        >carbon-fields.out &&
+    echo "True 21600.0" >carbon-fields.expected &&
+    test_cmp carbon-fields.expected carbon-fields.out
+'
+
+test_expect_success 'absent bounds and zero remain distinguishable' '
+    ordinary_id=$(flux submit --urgency=hold true) &&
+    zero_id=$(flux submit --urgency=hold --carbon-aware \
+        --carbon-max-delay=0 true) &&
+    disabled_id=$(flux submit --urgency=hold --setattr=carbon.aware=false true) &&
+    flux jobs --json $ordinary_id \
+        | jq -e ".carbon_aware == false and (has(\"carbon_max_delay\") | not)" &&
+    flux jobs --json $zero_id \
+        | jq -e ".carbon_aware == true and .carbon_max_delay == 0" &&
+    flux jobs --json $disabled_id \
+        | jq -e ".carbon_aware == false and (has(\"carbon_max_delay\") | not)"
+'
+
+test_expect_success 'job-list reload reconstructs the declaration' '
+    flux module reload job-list &&
+    flux jobs --json $carbon_id \
+        | jq -e ".carbon_aware == true and .carbon_max_delay == 21600 and \
+            ((has(\"power_aware\") | not) or \
+             (.power_aware == true and .power_min_percent == 50))" &&
+    flux cancel $carbon_id $ordinary_id $zero_id $disabled_id
+'
+
+# The power declaration is an unknown system attribute in a carbon-only build.
+test_expect_success 'malformed carbon metadata preserves counts and other consent' '
+    flux submit --dry-run -n2 true >listing-base.json &&
+    for declaration in 42 "{\"aware\":true,\"max-delay\":\"invalid\"}" \
+        "{\"aware\":true}" "{\"aware\":true,\"max-delay\":-1}"; do
+        jq --argjson carbon "$declaration" \
+            ".attributes.system.carbon = \$carbon |
+             .attributes.system.power = {aware:true}" listing-base.json \
+            >malformed-carbon.json &&
+        id=$(flux job submit --urgency=0 --flags=novalidate \
+            malformed-carbon.json) &&
+        for phase in initial reload; do
+            if test "$phase" = reload; then
+                flux module reload job-list || return 1
+            fi &&
+            flux jobs --json $id >malformed-job.json &&
+            jq -e ".ntasks == 2 and .ncores == 2 and \
+                .carbon_aware == false and \
+                (has(\"carbon_max_delay\") | not) and \
+                ((has(\"power_aware\") | not) or \
+                 (.power_aware == true and (has(\"power_min_percent\") | not)))" \
+                malformed-job.json \
+                || return 1
+        done &&
+        flux cancel $id || return 1
+    done
+'
+
 test_done
