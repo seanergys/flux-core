@@ -32,6 +32,7 @@ static const char *attrs[] = {
     "exception_type", "exception_severity",
     "exception_note", "result", "expiration",
     "annotations", "waitstatus", "dependencies",
+    "power_aware", "power_min_percent",
     NULL
 };
 

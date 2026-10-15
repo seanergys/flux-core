@@ -150,6 +150,14 @@ static int store_attr (struct job *job,
             return 0;
         val = json_integer (job->ncores);
     }
+    else if (streq (attr, "power_aware")) {
+        val = json_boolean (job->power_aware);
+    }
+    else if (streq (attr, "power_min_percent")) {
+        if (job->power_min_percent < 0.)
+            return 0;
+        val = json_real (job->power_min_percent);
+    }
     else if (streq (attr, "duration")) {
         /* job->duration potentially < 0 if jobspec invalid */
         if (job->duration < 0)

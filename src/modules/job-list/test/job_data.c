@@ -465,6 +465,97 @@ static void test_jobspec_cwd (void)
     }
 }
 
+static void test_jobspec_power (void)
+{
+    struct job *job = job_create (NULL, FLUX_JOBID_ANY);
+    json_t *updates;
+
+    if (!job)
+        BAIL_OUT ("job_create failed");
+    ok (!job->power_aware && job->power_min_percent == -1.,
+        "new jobs have no power consent or floor");
+    if (parse_jobspec (job, TEST_SRCDIR "/jobspec/1slot.jobspec") < 0)
+        BAIL_OUT ("cannot load basic jobspec");
+    if (!(updates = json_pack ("{s:{s:b s:i}}",
+                               "attributes.system.power",
+                               "aware", 1, "min-percent", 50)))
+        BAIL_OUT ("cannot create power update");
+    ok (job_jobspec_update (job, updates) == 0,
+        "parse power consent and integer percentage");
+    json_decref (updates);
+    ok (job->power_aware && job->power_min_percent == 50.,
+        "job-list retains the declared consent and percentage");
+    if (!(updates = json_pack ("{s:{}}", "attributes.system.power")))
+        BAIL_OUT ("cannot create empty power update");
+    ok (job_jobspec_update (job, updates) == 0, "parse an empty power object");
+    json_decref (updates);
+    ok (!job->power_aware && job->power_min_percent == -1.,
+        "an empty power object clears previous consent and floor");
+
+    job->power_aware = 1;
+    job->power_min_percent = 50.;
+    json_object_del (job->jobspec, "attributes");
+    ok (job_parse_jobspec_cached (job, NULL) == 0,
+        "malformed jobspec parsing remains nonfatal");
+    ok (!job->power_aware && job->power_min_percent == -1.,
+        "early parse errors clear stale consent and floor");
+    job_destroy (job);
+
+    if (!(job = job_create (NULL, FLUX_JOBID_ANY)))
+        BAIL_OUT ("job_create failed");
+    job->power_aware = 1;
+    job->power_min_percent = 50.;
+    ok (job_parse_jobspec (job, "{", NULL) < 0, "invalid JSON is rejected");
+    ok (!job->power_aware && job->power_min_percent == -1.,
+        "JSON errors clear stale consent and floor");
+    job_destroy (job);
+}
+
+static void test_jobspec_invalid_power (void)
+{
+    const char *cases[] = {
+        "null",
+        "42",
+        "{\"aware\":true,\"min-percent\":\"invalid\"}",
+        "{\"aware\":\"invalid\",\"min-percent\":50}",
+        "{\"aware\":true,\"min-percent\":0}",
+        "{\"aware\":true,\"min-percent\":150}",
+        "{\"min-percent\":50}",
+        "{\"aware\":false,\"min-percent\":50}",
+        "{\"aware\":true,\"min-percent\":50,\"unknown\":true}",
+        NULL,
+    };
+    json_t *jobspec;
+    json_t *system;
+
+    if (!(jobspec = json_load_file (TEST_SRCDIR "/jobspec/1slot.jobspec",
+                                    0, NULL)))
+        BAIL_OUT ("cannot load power parser test jobspec");
+    system = json_object_get (json_object_get (jobspec, "attributes"), "system");
+    for (size_t i = 0; cases[i]; i++) {
+        struct job *job = job_create (NULL, FLUX_JOBID_ANY);
+        json_t *power;
+        char *s = NULL;
+
+        if (!job
+            || !(power = json_loads (cases[i], JSON_DECODE_ANY, NULL))
+            || json_object_set_new (system, "power", power) < 0
+            || !(s = json_dumps (jobspec, 0)))
+            BAIL_OUT ("cannot set invalid power declaration");
+        job->power_aware = 1;
+        job->power_min_percent = 50.;
+        ok (job_parse_jobspec_fatal (job, s, NULL) == 0,
+            "power=%s does not abort jobspec parsing", cases[i]);
+        ok (!job->power_aware && job->power_min_percent < 0.,
+            "power=%s clears stale consent without partial values", cases[i]);
+        ok (job->ntasks == 1 && job->ncores == 1,
+            "power=%s does not hide task and core counts", cases[i]);
+        free (s);
+        job_destroy (job);
+    }
+    json_decref (jobspec);
+}
+
 static void test_jobspec_queue (void)
 {
     struct test_jobspec_queue *test;
@@ -928,6 +1019,8 @@ int main (int argc, char *argv[])
     test_jobspec_job_name ();
     test_jobspec_cwd ();
     test_jobspec_queue ();
+    test_jobspec_power ();
+    test_jobspec_invalid_power ();
     test_jobspec_project_bank ();
     test_jobspec_duration ();
     test_R_corner_case ();

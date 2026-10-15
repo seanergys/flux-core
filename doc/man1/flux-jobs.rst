@@ -447,6 +447,18 @@ The field names that can be specified are:
 **ncores**
    job core count
 
+**power_aware**
+   True if the job consented to a reduced power cap through
+   ``attributes.system.power.aware``; false when absent or disabled.
+   A malformed declaration is reported as false with an absent floor.
+   This reports the declaration, not whether a cap is being applied.
+
+**power_min_percent**
+   Declared minimum permitted power cap as a percentage of the site's
+   nominal reference. Empty if no floor was declared; omitted from the
+   job-list JSON response in that case. See
+   :option:`flux-submit --power-min-percent`.
+
 **duration**
    job duration in seconds
 

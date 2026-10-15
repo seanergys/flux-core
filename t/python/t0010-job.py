@@ -550,6 +550,8 @@ class TestJob(unittest.TestCase):
             "annotations",
             "waitstatus",
             "dependencies",
+            "power_aware",
+            "power_min_percent",
             "all",
         ]
         valid_attrs = self.fh.rpc("job-list.list-attrs", "{}").get()["attrs"]

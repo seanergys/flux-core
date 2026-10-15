@@ -94,4 +94,70 @@ test_expect_success 'power: declaration is not updatable after submission' '
 	flux cancel $id
 '
 
+test_expect_success 'power: job-list reports declarations and optional floor' '
+	id=$(flux submit --power-aware --power-min-percent=50 true) &&
+	flux job wait-event $id clean &&
+	test "$(flux jobs -no {power_aware} $id)" = True &&
+	flux jobs --json $id >bounded.json &&
+	jq -e ".power_aware == true and .power_min_percent == 50" \
+		bounded.json &&
+	id=$(flux submit --power-aware true) &&
+	flux job wait-event $id clean &&
+	flux jobs --json $id >unbounded.json &&
+	jq -e ".power_aware == true and \
+		(has(\"power_min_percent\") | not)" unbounded.json &&
+	test -z "$(flux jobs -no {power_min_percent} $id)"
+'
+test_expect_success 'power: normal and explicitly disabled jobs report false' '
+	for declaration in absent disabled empty; do
+		case $declaration in
+		absent) id=$(flux submit true) ;;
+		disabled) id=$(flux submit -S power.aware=false true) ;;
+		empty) id=$(flux submit -S power={} true) ;;
+		esac &&
+		flux job wait-event $id clean &&
+		test "$(flux jobs -no {power_aware} $id)" = False &&
+		flux jobs --json $id >$declaration.json &&
+		jq -e ".power_aware == false and \
+			(has(\"power_min_percent\") | not)" $declaration.json || return 1
+	done
+'
+test_expect_success 'power: job-list reload preserves declarations' '
+	id=$(flux submit --power-aware --power-min-percent=50 true) &&
+	flux job wait-event $id clean &&
+	flux module reload job-list &&
+	flux jobs --json $id >reload.json &&
+	jq -e ".power_aware == true and .power_min_percent == 50" \
+		reload.json
+'
+
+# Carbon is an unknown system attribute in a power-only build.
+test_expect_success 'power: malformed metadata preserves counts and other consent' '
+	flux submit --dry-run -n2 true >listing-base.json &&
+	for declaration in 42 "{\"aware\":true,\"min-percent\":\"invalid\"}" \
+		"{\"aware\":true,\"min-percent\":0}" "{\"min-percent\":50}"; do
+		jq --argjson power "$declaration" \
+			".attributes.system.power = \$power |
+			 .attributes.system.carbon = {aware:true,\"max-delay\":0}" \
+			listing-base.json \
+			>malformed-power.json &&
+		id=$(flux job submit --urgency=0 --flags=novalidate \
+			malformed-power.json) &&
+		for phase in initial reload; do
+			if test "$phase" = reload; then
+				flux module reload job-list || return 1
+			fi &&
+			flux jobs --json $id >malformed-job.json &&
+			jq -e ".ntasks == 2 and .ncores == 2 and \
+				.power_aware == false and \
+				(has(\"power_min_percent\") | not) and \
+				((has(\"carbon_aware\") | not) or \
+				 (.carbon_aware == true and .carbon_max_delay == 0))" \
+				malformed-job.json \
+				|| return 1
+		done &&
+		flux cancel $id || return 1
+	done
+'
+
 test_done
