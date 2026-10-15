@@ -761,6 +761,12 @@ class TestApplyOptions(unittest.TestCase):
                 )
                 JobspecV1(**json.loads(js.dumps()))
 
+    def test_60_power_cli_numeric_string_is_parsed_after_template_expansion(self):
+        js = self._js().apply_options(
+            SimpleNamespace(power_aware=True, power_min_percent="50")
+        )
+        self.assertEqual(js.getattr("system.power.min-percent"), 50)
+
 
 class TestCarbonValidation(unittest.TestCase):
     def _check(self, carbon):

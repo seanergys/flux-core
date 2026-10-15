@@ -2115,7 +2115,15 @@ class JobspecV1(Jobspec):
         if merged.power_aware is not None:
             power_options["aware"] = merged.power_aware
         if merged.power_min_percent is not None:
-            power_options["min-percent"] = merged.power_min_percent
+            percent = merged.power_min_percent
+            # CLI values stay strings until bulksubmit expands its templates.
+            # Explicit Python keyword arguments retain strict numeric types.
+            if isinstance(percent, str) and power_min_percent is None:
+                try:
+                    percent = float(percent)
+                except ValueError as exc:
+                    raise ValueError("--power-min-percent must be a number") from exc
+            power_options["min-percent"] = percent
         _validate_power(power_options)
         if power_options:
             power = self.attributes["system"].get("power", {})

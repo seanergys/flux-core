@@ -134,6 +134,8 @@ class Xcmd:
         "flags": "--flags=",
         "begin_time": "--begin-time=",
         "signal": "--signal=",
+        "power_aware": "--power-aware",
+        "power_min_percent": "--power-min-percent=",
     }
 
     class Xinput:
@@ -418,6 +420,18 @@ class MiniCmd:
             metavar="MIN|FSD",
             help="Time limit in minutes when no units provided, otherwise "
             + "in Flux standard duration, e.g. 30s, 2d, 1.5h",
+        )
+        parser.add_argument(
+            "--power-aware",
+            action="store_true",
+            default=None,
+            help="Allow reduced-power execution (requires a supporting site policy)",
+        )
+        parser.add_argument(
+            "--power-min-percent",
+            metavar="PERCENT",
+            help="Minimum permitted power cap as a percentage of nominal power "
+            + "in (0,100]. Requires --power-aware",
         )
         parser.add_argument(
             "--urgency",

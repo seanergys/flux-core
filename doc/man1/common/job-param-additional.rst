@@ -58,6 +58,32 @@
    specified. If the time limit is unspecified, the job is subject to the
    system default time limit.
 
+.. option:: --power-aware
+
+   Declare consent to reduced-power execution by a supporting scheduler or
+   site power-management policy, including multi-criteria optimization and
+   power capping. Sets ``attributes.system.power.aware`` to ``true``. This
+   declaration requires a supporting policy to take effect; it does not
+   change scheduling or execution on its own.
+   It does not grant permission to delay the job for carbon optimization.
+
+.. option:: --power-min-percent=PERCENT
+
+   Set the minimum permitted power cap as a percentage of the site's
+   nominal power reference. Requires :option:`--power-aware`. ``PERCENT``
+   must be a finite number in ``(0,100]``. For example, ``50`` permits a cap
+   down to 50 percent of the nominal reference, not a 50 percent performance
+   guarantee. The reference and scope of the cap are defined by site policy.
+   This is a bound on power management, not a lower bound on instantaneous
+   measured consumption. If omitted, the floor is left to site policy.
+
+   The value is stored as ``attributes.system.power.min-percent`` using
+   the same percentage scale. A bound requires ``power.aware=true`` even
+   when set through :option:`--setattr`. An empty ``power`` object grants
+   no consent, and ``aware=false`` is valid without a bound. Unknown keys
+   within ``power`` are rejected. Generic attributes are applied after the
+   dedicated options, and the final declaration must satisfy this contract.
+
 .. option:: --job-name=NAME
 
    Set an alternate job name for the job.  If not specified, the job name
