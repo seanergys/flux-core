@@ -90,6 +90,32 @@ def _validate_keys(expected, given, keys_optional=False, allow_additional=False)
             raise ValueError("Extraneous key ({})".format(extraneous_key))
 
 
+def _validate_power(power):
+    """Validate consent to reduced power and its optional relative floor.
+
+    Unknown subkeys are rejected to catch misspelled consent or bounds.
+    An empty object does not grant consent.
+    """
+    if not isinstance(power, abc.Mapping):
+        raise TypeError("attributes.system.power must be a mapping")
+    for key in power:
+        if key not in ("aware", "min-percent"):
+            raise ValueError(f"unknown key {key} in attributes.system.power")
+    if "aware" in power and not isinstance(power["aware"], bool):
+        raise TypeError("attributes.system.power.aware must be a boolean")
+    if "min-percent" in power:
+        percent = power["min-percent"]
+        if isinstance(percent, bool) or not isinstance(percent, (int, float)):
+            raise TypeError("attributes.system.power.min-percent must be a number")
+        if not 0 < percent <= 100 or not math.isfinite(percent):
+            raise ValueError(
+                "attributes.system.power.min-percent must be finite "
+                "and in the range (0,100]"
+            )
+        if power.get("aware") is not True:
+            raise ValueError("attributes.system.power.min-percent requires aware=true")
+
+
 def _validate_dependency(dep):
     _validate_keys(["scheme", "value"], dep.keys(), allow_additional=True)
     if not isinstance(dep["scheme"], str):
@@ -420,6 +446,8 @@ class Jobspec(object):
 
     @staticmethod
     def _validate_system_attributes(system):
+        if "power" in system:
+            _validate_power(system["power"])
         if "dependencies" in system:
             if not isinstance(system["dependencies"], abc.Sequence):
                 raise TypeError("attributes.system.dependencies must be a list")

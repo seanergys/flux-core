@@ -36,6 +36,7 @@ libjob_la_SOURCES = \
 	jobspec1.c \
 	jobspec1_carbon.h \
 	jobspec1_private.h \
+	jobspec1_power.h \
 	strtab.c \
 	strtab.h \
 	jj.c \

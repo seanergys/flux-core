@@ -218,6 +218,56 @@ class TestJobspec(unittest.TestCase):
         self.assertEqual(jobspec.environment, {})
 
 
+class TestPowerValidation(unittest.TestCase):
+    def _with_power(self, power):
+        spec = json.loads(BASIC_JOBSPEC)
+        spec["attributes"]["system"]["power"] = power
+        return JobspecV1(**spec)
+
+    def test_valid(self):
+        for power in (
+            {},
+            {"aware": True},
+            {"aware": False},
+            {"aware": True, "min-percent": 50},
+            {"aware": True, "min-percent": 0.1},
+            {"aware": True, "min-percent": 100},
+        ):
+            with self.subTest(power=power):
+                self._with_power(power)
+
+    def test_not_a_mapping(self):
+        for power in (None, True, 1, "yes", []):
+            with self.subTest(power=power), self.assertRaises(TypeError):
+                self._with_power(power)
+
+    def test_aware_not_boolean(self):
+        for aware in (1, 0, "true", None, []):
+            with self.subTest(aware=aware), self.assertRaises(TypeError):
+                self._with_power({"aware": aware})
+
+    def test_min_percent_not_a_number(self):
+        for value in (True, False, "50", None, [], {}):
+            with self.subTest(value=value), self.assertRaises(TypeError):
+                self._with_power({"aware": True, "min-percent": value})
+
+    def test_min_percent_range_and_finiteness(self):
+        for value in (
+            0, -1, 100.1, 10**400, float("nan"), float("inf"), -float("inf")
+        ):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                self._with_power({"aware": True, "min-percent": value})
+
+    def test_min_percent_requires_consent(self):
+        for power in ({"min-percent": 50}, {"aware": False, "min-percent": 50}):
+            with self.subTest(power=power), self.assertRaises(ValueError):
+                self._with_power(power)
+
+    def test_unknown_key(self):
+        with self.assertRaisesRegex(ValueError, "unknown key awre"):
+            self._with_power({"awre": True})
+
+
 class TestApplyOptions(unittest.TestCase):
     def _js(self):
         """Return a fresh single-task jobspec"""

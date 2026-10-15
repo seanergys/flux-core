@@ -25,6 +25,7 @@
 #include "jobspec1.h"
 #include "jobspec1_carbon.h"
 #include "jobspec1_private.h"
+#include "jobspec1_power.h"
 
 struct flux_jobspec1 {
     json_t *obj;
@@ -432,6 +433,60 @@ static int attr_dependencies_check (json_t *o, flux_jobspec1_error_t *error)
     return 0;
 }
 
+int jobspec1_parse_power (json_t *power,
+                         int *awarep,
+                         double *min_percentp,
+                         flux_jobspec1_error_t *error)
+{
+    const char *key;
+    json_t *value;
+    json_t *aware;
+    double min_percent = -1.;
+
+    if (!json_is_object (power)) {
+        errprintf (error, "attributes.system.power must be a dictionary");
+        return -1;
+    }
+    aware = json_object_get (power, "aware");
+    if (aware && !json_is_boolean (aware)) {
+        errprintf (error, "attributes.system.power.aware must be a boolean");
+        return -1;
+    }
+    json_object_foreach (power, key, value) {
+        if (streq (key, "aware"))
+            continue;
+        if (streq (key, "min-percent")) {
+            if (!json_is_number (value)) {
+                errprintf (error,
+                           "attributes.system.power.min-percent"
+                           " must be a number");
+                return -1;
+            }
+            min_percent = json_number_value (value);
+            if (!(min_percent > 0. && min_percent <= 100.)) {
+                errprintf (error,
+                           "attributes.system.power.min-percent"
+                           " must be finite and in the range (0,100]");
+                return -1;
+            }
+            if (!json_is_true (aware)) {
+                errprintf (error,
+                           "attributes.system.power.min-percent"
+                           " requires aware=true");
+                return -1;
+            }
+        } else {
+            errprintf (error, "unknown key %s in attributes.system.power", key);
+            return -1;
+        }
+    }
+    if (awarep)
+        *awarep = json_is_true (aware);
+    if (min_percentp)
+        *min_percentp = min_percent;
+    return 0;
+}
+
 static int attr_system_check (json_t *o, flux_jobspec1_error_t *error)
 {
     const char *key;
@@ -467,6 +522,10 @@ static int attr_system_check (json_t *o, flux_jobspec1_error_t *error)
         }
         else if (streq (key, "dependencies")) {
             if (attr_dependencies_check (value, error) < 0)
+                return -1;
+        }
+        else if (streq (key, "power")) {
+            if (jobspec1_parse_power (value, NULL, NULL, error) < 0)
                 return -1;
         }
         else if (streq (key, "shell")) {

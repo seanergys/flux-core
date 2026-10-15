@@ -384,6 +384,54 @@ void check_jobspec (void)
     flux_jobspec1_destroy (jobspec);
 }
 
+static void check_attr_power (void)
+{
+    struct {
+        const char *json;
+        bool valid;
+    } cases[] = {
+        { "{}", true },
+        { "{\"aware\":true}", true },
+        { "{\"aware\":false}", true },
+        { "{\"aware\":true,\"min-percent\":50}", true },
+        { "{\"aware\":true,\"min-percent\":0.1}", true },
+        { "{\"aware\":true,\"min-percent\":100.0}", true },
+        { "null", false },
+        { "true", false },
+        { "[]", false },
+        { "{\"aware\":1}", false },
+        { "{\"aware\":\"true\"}", false },
+        { "{\"aware\":true,\"min-percent\":true}", false },
+        { "{\"aware\":true,\"min-percent\":\"50\"}", false },
+        { "{\"aware\":true,\"min-percent\":0}", false },
+        { "{\"aware\":true,\"min-percent\":-1}", false },
+        { "{\"aware\":true,\"min-percent\":100.1}", false },
+        { "{\"aware\":true,\"min-percent\":1e100}", false },
+        { "{\"min-percent\":50}", false },
+        { "{\"aware\":false,\"min-percent\":50}", false },
+        { "{\"awre\":true}", false },
+    };
+    char *argv[] = { "true" };
+
+    for (size_t i = 0; i < ARRAY_SIZE (cases); i++) {
+        flux_jobspec1_error_t error = { 0 };
+        flux_jobspec1_t *jobspec;
+        json_t *power = NULL;
+
+        if (!(jobspec = flux_jobspec1_from_command (1, argv, NULL, 1, 1, 1, 0, 5.0))
+            || !(power = json_loads (cases[i].json, JSON_DECODE_ANY, NULL)))
+            BAIL_OUT ("cannot create power test jobspec");
+        if (flux_jobspec1_attr_pack (jobspec, "system.power", "O", power) < 0)
+            BAIL_OUT ("cannot set system.power");
+        ok ((flux_jobspec1_attr_check (jobspec, &error) == 0) == cases[i].valid,
+            "attributes.system.power=%s is %s",
+            cases[i].json,
+            cases[i].valid ? "valid" : "invalid");
+        json_decref (power);
+        flux_jobspec1_destroy (jobspec);
+    }
+}
+
 void check_encoding (void)
 {
     char *argv[] = {"this", "is", "a", "test"};
@@ -512,6 +560,7 @@ int main (int argc, char *argv[])
 
     check_stdio_cwd ();
     check_env ();
+    check_attr_power ();
     check_jobspec ();
     check_attr ();
     check_attr_carbon ();
