@@ -15,6 +15,40 @@
    if no plugin or package that supports it (such as flux-accounting)
    is installed and configured.
 
+.. option:: --carbon-aware
+
+   Consent to delaying this job to run at a lower carbon intensity.
+   Provide a delay bound with :option:`--carbon-max-delay` or with
+   ``--setattr=carbon.max-delay=SECONDS``. These options record
+   ``attributes.system.carbon`` in the jobspec. They have no scheduling
+   effect unless a supporting scheduler or plugin is configured.
+
+.. option:: --carbon-max-delay=FSD
+
+   Bound the delay allowed for carbon-aware scheduling. Requires
+   :option:`--carbon-aware`. The value is a finite, non-negative duration,
+   expressed in seconds or Flux Standard Duration, e.g. ``3600``, ``1h``,
+   or ``1.5h``. The jobspec stores ``max-delay`` as a number of seconds.
+   Unlike :option:`--time-limit`, numbers without units mean seconds.
+   Zero allows no carbon-related delay; infinity is rejected.
+
+   A scheduler or plugin implementing a carbon policy must stop deferring
+   the job for carbon reasons no later than its original submission time
+   plus ``max-delay``. This does not guarantee a start time: dependencies,
+   requested begin time, priorities, and resource availability still apply.
+   Restarting that component or receiving a new carbon-intensity forecast
+   must not reset this bound. If a dependency or begin time extends beyond
+   the bound, no further carbon-related delay is allowed once the job
+   becomes eligible.
+
+   For example, ``flux submit --carbon-aware --carbon-max-delay=6h ./app``
+   allows carbon-related deferral for six hours after submission. The
+   equivalent declaration is
+   ``--setattr=carbon.aware=true --setattr=carbon.max-delay=21600``.
+   An empty ``carbon`` object or ``aware=false`` records no consent. A
+   ``max-delay`` without ``aware=true`` is rejected. Unknown keys inside the
+   object are currently rejected to report misspelled declarations.
+
 .. option:: -t, --time-limit=MINUTES|FSD
 
    Set a time limit for the job in either minutes or Flux standard duration

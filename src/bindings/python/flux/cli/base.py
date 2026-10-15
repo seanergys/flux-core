@@ -110,6 +110,8 @@ class Xcmd:
         "tasks_per_core": "--tasks-per-core=",
         "gpus_per_node": "--gpus-per-node=",
         "time_limit": "-t",
+        "carbon_max_delay": "--carbon-max-delay=",
+        "carbon_aware": "--carbon-aware",
         "env": "--env=",
         "env_file": "--env-file=",
         "env_remove": "--env-remove=",
@@ -394,6 +396,20 @@ class MiniCmd:
             type=str,
             metavar="NAME",
             help="Submit a job to a specific named queue",
+        )
+        parser.add_argument(
+            "--carbon-aware",
+            action="store_true",
+            default=None,
+            help="Allow this job to be delayed for lower carbon intensity. "
+            + "Set the delay with --carbon-max-delay or --setattr=carbon.max-delay",
+        )
+        parser.add_argument(
+            "--carbon-max-delay",
+            type=str,
+            metavar="FSD",
+            help="Maximum carbon-related delay in seconds or Flux standard "
+            + "duration (e.g. 6h), finite and nonnegative; requires --carbon-aware",
         )
         parser.add_argument(
             "-t",
