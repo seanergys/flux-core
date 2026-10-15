@@ -13,6 +13,7 @@
 #endif
 #include <errno.h>
 #include <jansson.h>
+#include <math.h>
 #include <string.h>
 #include <stdbool.h>
 
@@ -22,6 +23,7 @@
 #include "ccan/str/str.h"
 
 #include "jobspec1.h"
+#include "jobspec1_carbon.h"
 #include "jobspec1_private.h"
 
 struct flux_jobspec1 {
@@ -345,6 +347,60 @@ error:
     return -1;
 }
 
+int jobspec1_parse_carbon (json_t *carbon,
+                          int *awarep,
+                          double *max_delayp,
+                          flux_jobspec1_error_t *error)
+{
+    const char *key;
+    json_t *value;
+    json_t *aware;
+    json_t *delay;
+    double max_delay = -1.;
+
+    if (!json_is_object (carbon)) {
+        errprintf (error, "attributes.system.carbon must be an object");
+        return -1;
+    }
+    json_object_foreach (carbon, key, value) {
+        if (!streq (key, "aware") && !streq (key, "max-delay")) {
+            errprintf (error, "unknown key %s in attributes.system.carbon", key);
+            return -1;
+        }
+    }
+    aware = json_object_get (carbon, "aware");
+    delay = json_object_get (carbon, "max-delay");
+    if (aware && !json_is_boolean (aware)) {
+        errprintf (error, "attributes.system.carbon.aware must be a boolean");
+        return -1;
+    }
+    if (delay) {
+        if (!json_is_number (delay)) {
+            errprintf (error, "attributes.system.carbon.max-delay must be a number");
+            return -1;
+        }
+        max_delay = json_number_value (delay);
+        if (!isfinite (max_delay) || max_delay < 0.) {
+            errprintf (error,
+                       "attributes.system.carbon.max-delay must be finite"
+                       " and nonnegative");
+            return -1;
+        }
+        if (!json_is_true (aware)) {
+            errprintf (error, "attributes.system.carbon.max-delay requires aware=true");
+            return -1;
+        }
+    } else if (json_is_true (aware)) {
+        errprintf (error, "attributes.system.carbon.aware=true requires max-delay");
+        return -1;
+    }
+    if (awarep)
+        *awarep = json_is_true (aware);
+    if (max_delayp)
+        *max_delayp = max_delay;
+    return 0;
+}
+
 static int attr_dependencies_check (json_t *o, flux_jobspec1_error_t *error)
 {
     size_t index;
@@ -390,6 +446,10 @@ static int attr_system_check (json_t *o, flux_jobspec1_error_t *error)
                 return -1;
             }
             has_duration = true;
+        }
+        else if (streq (key, "carbon")) {
+            if (jobspec1_parse_carbon (value, NULL, NULL, error) < 0)
+                return -1;
         }
         else if (streq (key, "environment")) {
             if (!(json_is_object (value))) {

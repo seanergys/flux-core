@@ -259,6 +259,51 @@ void check_attr (void)
     flux_jobspec1_destroy (jobspec);
 }
 
+void check_attr_carbon (void)
+{
+    const struct {
+        const char *json;
+        bool valid;
+    } cases[] = {
+        {"{}", true},
+        {"{\"aware\": false}", true},
+        {"{\"aware\": true, \"max-delay\": 0}", true},
+        {"{\"aware\": true, \"max-delay\": 21600.5}", true},
+        {"false", false},
+        {"[]", false},
+        {"{\"aware\": 1}", false},
+        {"{\"aware\": \"true\"}", false},
+        {"{\"aware\": true}", false},
+        {"{\"max-delay\": 10}", false},
+        {"{\"aware\": false, \"max-delay\": 10}", false},
+        {"{\"aware\": true, \"max-delay\": -1}", false},
+        {"{\"aware\": true, \"max-delay\": true}", false},
+        {"{\"aware\": true, \"max-delay\": \"6h\"}", false},
+        {"{\"aware\": true, \"max-delay\": null}", false},
+        {"{\"awre\": true}", false},
+    };
+    size_t i;
+    char *argv[] = {"true"};
+
+    for (i = 0; i < ARRAY_SIZE (cases); i++) {
+        flux_jobspec1_t *jobspec;
+        flux_jobspec1_error_t error = {0};
+        json_t *carbon = NULL;
+
+        if (!(jobspec = flux_jobspec1_from_command (1, argv, NULL,
+                                                   1, 1, 1, 0, 5.0))
+            || !(carbon = json_loads (cases[i].json, JSON_DECODE_ANY, NULL)))
+            BAIL_OUT ("could not create carbon validation test jobspec");
+        if (flux_jobspec1_attr_pack (jobspec, "system.carbon", "O", carbon) < 0)
+            BAIL_OUT ("could not set carbon attribute");
+        ok ((flux_jobspec1_attr_check (jobspec, &error) == 0) == cases[i].valid,
+            "carbon=%s is %s", cases[i].json,
+            cases[i].valid ? "valid" : "invalid");
+        json_decref (carbon);
+        flux_jobspec1_destroy (jobspec);
+    }
+}
+
 void check_jobspec (void)
 {
     char *argv[] = {"this", "is", "a", "test"};
@@ -469,6 +514,7 @@ int main (int argc, char *argv[])
     check_env ();
     check_jobspec ();
     check_attr ();
+    check_attr_carbon ();
     check_encoding ();
     check_bad_args ();
     check_attr_shell ();

@@ -183,6 +183,35 @@ def _validate_constraint(constraints):
         _validate_constraint_op(operator, arg)
 
 
+def _validate_carbon(carbon):
+    """Validate a bounded declaration of consent to carbon-aware scheduling."""
+    if not isinstance(carbon, abc.Mapping):
+        raise TypeError("attributes.system.carbon must be a mapping")
+    for key in carbon:
+        if key not in ("aware", "max-delay"):
+            raise ValueError(f"unknown key {key} in attributes.system.carbon")
+    if "aware" in carbon and not isinstance(carbon["aware"], bool):
+        raise TypeError("attributes.system.carbon.aware must be a boolean")
+    if "max-delay" in carbon:
+        delay = carbon["max-delay"]
+        if isinstance(delay, bool) or not isinstance(delay, (int, float)):
+            raise TypeError("attributes.system.carbon.max-delay must be a number")
+        if isinstance(delay, int) and delay > 2**63 - 1:
+            raise ValueError(
+                "attributes.system.carbon.max-delay exceeds the JSON integer range"
+            )
+        if delay < 0 or not math.isfinite(delay):
+            raise ValueError(
+                "attributes.system.carbon.max-delay must be finite and nonnegative"
+            )
+        if carbon.get("aware") is not True:
+            raise ValueError(
+                "attributes.system.carbon.max-delay requires aware=true"
+            )
+    elif carbon.get("aware") is True:
+        raise ValueError("attributes.system.carbon.aware=true requires max-delay")
+
+
 def validate_jobspec(jobspec, require_version=None):
     """
     Validates the jobspec by attempting to construct a Jobspec object.  If no
@@ -406,6 +435,8 @@ class Jobspec(object):
                 raise TypeError("attributes.system.shell.options must be a mapping")
         if "constraints" in system:
             _validate_constraint(system["constraints"])
+        if "carbon" in system:
+            _validate_carbon(system["carbon"])
 
     @staticmethod
     def _create_resource(res_type, count, with_child=None, exclusive=False):

@@ -522,6 +522,41 @@ class TestApplyOptions(unittest.TestCase):
         self.assertNotIn("PATH", js.environment)
 
 
+class TestCarbonValidation(unittest.TestCase):
+    def _check(self, carbon):
+        spec = json.loads(BASIC_JOBSPEC)
+        spec["attributes"]["system"]["carbon"] = carbon
+        return JobspecV1(**spec)
+
+    def test_valid_declarations(self):
+        for carbon in (
+            {},
+            {"aware": False},
+            {"aware": True, "max-delay": 0},
+            {"aware": True, "max-delay": 21600.5},
+            {"aware": True, "max-delay": 2**63 - 1},
+        ):
+            with self.subTest(carbon=carbon):
+                self._check(carbon)
+
+    def test_invalid_types(self):
+        for carbon in (False, [], "carbon", {"aware": 1}, {"aware": "true"},
+                       {"aware": True, "max-delay": True},
+                       {"aware": True, "max-delay": "6h"},
+                       {"aware": True, "max-delay": None}):
+            with self.subTest(carbon=carbon), self.assertRaises(TypeError):
+                self._check(carbon)
+
+    def test_invalid_bounds_and_combinations(self):
+        for carbon in ({"aware": True}, {"max-delay": 10},
+                       {"aware": False, "max-delay": 10}, {"awre": True}):
+            with self.subTest(carbon=carbon), self.assertRaises(ValueError):
+                self._check(carbon)
+        for delay in (-1, float("inf"), float("-inf"), float("nan"), 2**63, 10**1000):
+            with self.subTest(delay=delay), self.assertRaises(ValueError):
+                self._check({"aware": True, "max-delay": delay})
+
+
 class TestApplyOptionsWithPlugin(unittest.TestCase):
     """Test apply_options() interactions with CLI plugins."""
 
