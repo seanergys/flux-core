@@ -1843,6 +1843,8 @@ class JobspecV1(Jobspec):
         taskmap=None,
         dependency=None,
         requires=None,
+        power_aware=None,
+        power_min_percent=None,
         shell_options=None,
         time_limit=None,
         attributes=None,
@@ -1959,6 +1961,20 @@ class JobspecV1(Jobspec):
                   explicit octal permissions.
 
                 Corresponds to ``--add-file``.
+            power_aware (bool): Consent to reduced-power execution by a
+                supporting scheduler or site power-management policy.
+                Sets ``system.power.aware``.
+                ``None`` leaves an existing declaration untouched; ``False``
+                explicitly disables consent and removes an existing floor.
+                The declaration has no effect without a site power policy.
+                Corresponds to ``--power-aware``.
+            power_min_percent (float): Minimum permitted power cap as a
+                percentage of the site's nominal power reference, finite
+                and in ``(0,100]``. This does not set a lower bound on
+                instantaneous measured consumption.
+                Requires ``power_aware=True``. Omitting the floor leaves its
+                choice to site policy. Sets ``system.power.min-percent``.
+                Corresponds to ``--power-min-percent``.
 
             carbon_aware (bool): Consent to delaying this job for a lower
                 carbon intensity. Requires a finite *carbon_max_delay* in
@@ -2094,6 +2110,23 @@ class JobspecV1(Jobspec):
                 "taskmap", URIArg(merged.taskmap, "taskmap").entry
             )
 
+        # Validate named inputs before generic attributes can override them.
+        power_options = {}
+        if merged.power_aware is not None:
+            power_options["aware"] = merged.power_aware
+        if merged.power_min_percent is not None:
+            power_options["min-percent"] = merged.power_min_percent
+        _validate_power(power_options)
+        if power_options:
+            power = self.attributes["system"].get("power", {})
+            if not isinstance(power, abc.Mapping):
+                _validate_power(power)
+            power = dict(power)
+            power.update(power_options)
+            if merged.power_aware is False:
+                power.pop("min-percent", None)
+            self.setattr("system.power", power)
+
         # dependencies
         if merged.dependency is not None:
             self.setattr(
@@ -2177,6 +2210,8 @@ class JobspecV1(Jobspec):
                         merged.__dict__[dest] = opt.kwargs.get("default")
                 registry.preinit(merged)
             registry.modify_jobspec(merged, self)
+        if "power" in self.attributes["system"]:
+            _validate_power(self.attributes["system"]["power"])
 
         if "carbon" in self.jobspec["attributes"]["system"]:
             _validate_carbon(self.jobspec["attributes"]["system"]["carbon"])

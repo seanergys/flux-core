@@ -18,6 +18,7 @@ import signal
 import tempfile
 import textwrap
 import unittest
+from fractions import Fraction
 from types import SimpleNamespace
 
 import subflux  # noqa: F401 - sets up PYTHONPATH
@@ -252,9 +253,7 @@ class TestPowerValidation(unittest.TestCase):
                 self._with_power({"aware": True, "min-percent": value})
 
     def test_min_percent_range_and_finiteness(self):
-        for value in (
-            0, -1, 100.1, 10**400, float("nan"), float("inf"), -float("inf")
-        ):
+        for value in (0, -1, 100.1, 10**400, float("nan"), float("inf"), -float("inf")):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 self._with_power({"aware": True, "min-percent": value})
 
@@ -661,6 +660,106 @@ class TestApplyOptions(unittest.TestCase):
     def test_48_carbon_from_submit_accepts_options(self):
         js = JobspecV1.from_submit(["true"], carbon_aware=True, carbon_max_delay="6h")
         self.assertEqual(js.getattr("carbon.max-delay"), 21600)
+
+    def test_49_power_default_leaves_declaration_untouched(self):
+        js = self._js().apply_options()
+        self.assertNotIn("power", js.attributes["system"])
+        js.apply_options(power_aware=True, power_min_percent=50)
+        js.apply_options(SimpleNamespace(power_aware=None))
+        self.assertEqual(js.getattr("system.power"), {"aware": True, "min-percent": 50})
+
+    def test_50_power_enable_without_floor(self):
+        js = self._js().apply_options(power_aware=True)
+        self.assertEqual(js.getattr("system.power"), {"aware": True})
+
+    def test_51_power_disable_removes_floor(self):
+        js = self._js().apply_options(power_aware=True, power_min_percent=50)
+        js.apply_options(power_aware=False)
+        self.assertEqual(js.getattr("system.power"), {"aware": False})
+        JobspecV1(**json.loads(js.dumps()))
+        js = self._js().apply_options(power_aware=False)
+        self.assertEqual(js.getattr("system.power"), {"aware": False})
+
+    def test_52_power_namespace_and_keyword_precedence(self):
+        js = self._js().apply_options(SimpleNamespace(power_aware=True))
+        self.assertTrue(js.getattr("system.power.aware"))
+        js.apply_options(SimpleNamespace(power_aware=True), power_aware=False)
+        self.assertFalse(js.getattr("system.power.aware"))
+
+    def test_53_power_numeric_requires_explicit_consent(self):
+        for aware in (None, False):
+            with self.subTest(aware=aware), self.assertRaises(ValueError):
+                self._js().apply_options(power_aware=aware, power_min_percent=50)
+
+    def test_54_power_invalid_named_inputs(self):
+        for aware in (0, 1, "true", []):
+            with self.subTest(aware=aware), self.assertRaises(TypeError):
+                self._js().apply_options(power_aware=aware)
+        for value in (True, False, "50", [], {}, Fraction(75, 2)):
+            with self.subTest(value=value), self.assertRaises(TypeError):
+                self._js().apply_options(power_aware=True, power_min_percent=value)
+        for value in (0, -1, 100.1, float("nan"), float("inf"), -float("inf")):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                self._js().apply_options(power_aware=True, power_min_percent=value)
+
+    def test_55_power_attributes_override_named_options(self):
+        js = self._js().apply_options(
+            power_aware=True, attributes={"power.aware": False}
+        )
+        self.assertEqual(js.getattr("system.power"), {"aware": False})
+        js.apply_options(
+            power_aware=True,
+            power_min_percent=50,
+            attributes={"system.power.min-percent": 75},
+        )
+        self.assertEqual(js.getattr("system.power.min-percent"), 75)
+
+    def test_56_power_invalid_named_input_cannot_be_masked(self):
+        with self.assertRaises(ValueError):
+            self._js().apply_options(
+                power_aware=True,
+                power_min_percent=0,
+                attributes={"system.power": {"aware": True, "min-percent": 50}},
+            )
+
+    def test_57_power_generic_attribute_order_and_validation(self):
+        js = self._js().apply_options(
+            SimpleNamespace(setattr=["power.min-percent=50", "power.aware=true"])
+        )
+        self.assertEqual(js.getattr("system.power"), {"aware": True, "min-percent": 50})
+        js = self._js().apply_options(
+            SimpleNamespace(
+                setattr=[
+                    "power.min-percent=0",
+                    "power.min-percent=50",
+                    "power.aware=true",
+                ]
+            )
+        )
+        self.assertEqual(js.getattr("system.power.min-percent"), 50)
+        with self.assertRaises(ValueError):
+            self._js().apply_options(attributes={"power.min-percent": 50})
+
+    def test_58_power_final_declaration_requires_consent(self):
+        with self.assertRaises(ValueError):
+            self._js().apply_options(
+                power_aware=True,
+                power_min_percent=50,
+                attributes={"power.aware": False},
+            )
+
+    def test_59_power_factory_methods(self):
+        for factory, args, kwargs in (
+            (JobspecV1.from_submit, (["hostname"],), {}),
+            (JobspecV1.from_alloc, (), {"nslots": 1}),
+            (JobspecV1.from_batch, (), {"content": "#!/bin/sh\nhostname\n"}),
+        ):
+            with self.subTest(factory=factory.__name__):
+                js = factory(*args, power_aware=True, power_min_percent=50, **kwargs)
+                self.assertEqual(
+                    js.getattr("system.power"), {"aware": True, "min-percent": 50}
+                )
+                JobspecV1(**json.loads(js.dumps()))
 
 
 class TestCarbonValidation(unittest.TestCase):
