@@ -205,9 +205,7 @@ def _validate_carbon(carbon):
                 "attributes.system.carbon.max-delay must be finite and nonnegative"
             )
         if carbon.get("aware") is not True:
-            raise ValueError(
-                "attributes.system.carbon.max-delay requires aware=true"
-            )
+            raise ValueError("attributes.system.carbon.max-delay requires aware=true")
     elif carbon.get("aware") is True:
         raise ValueError("attributes.system.carbon.aware=true requires max-delay")
 
@@ -1821,6 +1819,8 @@ class JobspecV1(Jobspec):
         time_limit=None,
         attributes=None,
         add_file=None,
+        carbon_aware=None,
+        carbon_max_delay=None,
         **kwargs,
     ):
         """Apply submission options to this jobspec.
@@ -1931,6 +1931,20 @@ class JobspecV1(Jobspec):
                   explicit octal permissions.
 
                 Corresponds to ``--add-file``.
+
+            carbon_aware (bool): Consent to delaying this job for a lower
+                carbon intensity. Requires a finite *carbon_max_delay* in
+                the resulting declaration. ``False`` explicitly withdraws
+                consent and removes the bound; ``None`` leaves an existing
+                declaration unchanged. The declaration has no effect unless
+                a supporting scheduler or plugin is configured.
+            carbon_max_delay (str or float): Maximum carbon-related delay,
+                in seconds or Flux Standard Duration (e.g. ``"6h"``).
+                Requires *carbon_aware=True*. The value must be finite and
+                nonnegative; zero allows no carbon-related delay. A scheduler
+                or plugin implementing a carbon policy must stop deferring the
+                job for carbon reasons at submission time plus this duration.
+                Other scheduling conditions remain.
 
         Returns:
             self, to allow method chaining.
@@ -2068,6 +2082,32 @@ class JobspecV1(Jobspec):
             except ConstraintSyntaxError as exc:
                 raise ValueError(f"--requires='{constraint}': {exc}")
 
+        # Carbon consent is independent of walltime. Validate the explicit
+        # bound before generic attributes can override the declaration below.
+        if merged.carbon_aware is not None or merged.carbon_max_delay is not None:
+            if merged.carbon_aware is not None and not isinstance(
+                merged.carbon_aware, bool
+            ):
+                raise TypeError("carbon_aware must be a boolean")
+            if merged.carbon_max_delay is not None and merged.carbon_aware is not True:
+                raise ValueError("--carbon-max-delay requires --carbon-aware")
+            carbon = dict(self.jobspec["attributes"]["system"].get("carbon", {}))
+            if merged.carbon_aware is False:
+                carbon["aware"] = False
+                carbon.pop("max-delay", None)
+            elif merged.carbon_aware is True:
+                carbon["aware"] = True
+            if merged.carbon_max_delay is not None:
+                if isinstance(merged.carbon_max_delay, bool):
+                    raise TypeError("carbon_max_delay must be a duration")
+                try:
+                    delay = decode_duration(merged.carbon_max_delay)
+                except OverflowError as exc:
+                    raise ValueError("carbon_max_delay must be finite") from exc
+                _validate_carbon({"aware": True, "max-delay": delay})
+                carbon["max-delay"] = delay
+            self.setattr("system.carbon", carbon)
+
         # setopt strings (namespace-only, CLI path) then shell_options dict
         for keyval in getattr(merged, "setopt", None) or []:
             key, val = parse_jobspec_keyval("--setopt", keyval)
@@ -2109,5 +2149,8 @@ class JobspecV1(Jobspec):
                         merged.__dict__[dest] = opt.kwargs.get("default")
                 registry.preinit(merged)
             registry.modify_jobspec(merged, self)
+
+        if "carbon" in self.jobspec["attributes"]["system"]:
+            _validate_carbon(self.jobspec["attributes"]["system"]["carbon"])
 
         return self

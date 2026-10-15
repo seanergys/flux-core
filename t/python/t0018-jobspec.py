@@ -521,6 +521,97 @@ class TestApplyOptions(unittest.TestCase):
         # PATH was filtered by the first call; second call must not restore it
         self.assertNotIn("PATH", js.environment)
 
+    # carbon-aware submission options (carbon_aware, carbon_max_delay)
+    def test_42_carbon_duration_units_and_zero(self):
+        for value, seconds in (
+            ("6h", 21600),
+            ("1.5m", 90),
+            ("120", 120),
+            (120, 120),
+            (0, 0),
+        ):
+            with self.subTest(value=value):
+                js = self._js()
+                js.apply_options(carbon_aware=True, carbon_max_delay=value)
+                self.assertEqual(
+                    js.getattr("carbon"), {"aware": True, "max-delay": seconds}
+                )
+
+    def test_43_carbon_absence_preserves_declaration(self):
+        js = self._js()
+        self.assertNotIn("carbon", js.jobspec["attributes"]["system"])
+        js.apply_options(carbon_aware=True, carbon_max_delay=30)
+        js.apply_options()
+        js.apply_options(SimpleNamespace(carbon_aware=None))
+        self.assertEqual(js.getattr("carbon.max-delay"), 30)
+
+    def test_44_carbon_false_withdraws_consent_and_bound(self):
+        js = self._js()
+        js.apply_options(carbon_aware=True, carbon_max_delay=30)
+        js.apply_options(SimpleNamespace(carbon_aware=True), carbon_aware=False)
+        self.assertEqual(js.getattr("carbon"), {"aware": False})
+
+    def test_45_carbon_missing_consent_or_delay(self):
+        for kwargs in (
+            {"carbon_aware": True},
+            {"carbon_max_delay": 30},
+            {"carbon_aware": False, "carbon_max_delay": 30},
+        ):
+            with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
+                js = self._js()
+                js.apply_options(**kwargs)
+
+    def test_46_carbon_invalid_durations(self):
+        for delay in (
+            -1,
+            "-1s",
+            "inf",
+            "nan",
+            float("inf"),
+            float("nan"),
+            2**63,
+            10**1000,
+            "not-a-duration",
+        ):
+            with self.subTest(delay=delay), self.assertRaises(ValueError):
+                js = self._js()
+                js.apply_options(carbon_aware=True, carbon_max_delay=delay)
+        with self.assertRaises(TypeError):
+            js = self._js()
+            js.apply_options(carbon_aware=True, carbon_max_delay=True)
+        with self.assertRaises(TypeError):
+            js = self._js()
+            js.apply_options(carbon_aware=1, carbon_max_delay=30)
+
+    def test_47_carbon_attributes_override_options(self):
+        js = self._js()
+        js.apply_options(
+            carbon_aware=True,
+            carbon_max_delay=30,
+            attributes={"carbon.max-delay": 60},
+        )
+        self.assertEqual(js.getattr("carbon.max-delay"), 60)
+        js.apply_options(
+            carbon_aware=True,
+            carbon_max_delay=30,
+            attributes={"carbon": {"aware": False}},
+        )
+        self.assertEqual(js.getattr("carbon"), {"aware": False})
+        with self.assertRaises(ValueError):
+            js = self._js()
+            js.apply_options(
+                carbon_aware=True,
+                carbon_max_delay=-1,
+                attributes={"carbon.max-delay": 60},
+            )
+        with self.assertRaises(ValueError):
+            js = self._js()
+            js.apply_options(attributes={"carbon": {"aware": True}})
+
+    def test_48_carbon_from_submit_accepts_options(self):
+        js = JobspecV1.from_submit(["true"], carbon_aware=True, carbon_max_delay="6h")
+        self.assertEqual(js.getattr("carbon.max-delay"), 21600)
+
 
 class TestCarbonValidation(unittest.TestCase):
     def _check(self, carbon):
@@ -528,7 +619,7 @@ class TestCarbonValidation(unittest.TestCase):
         spec["attributes"]["system"]["carbon"] = carbon
         return JobspecV1(**spec)
 
-    def test_valid_declarations(self):
+    def test_01_valid_declarations(self):
         for carbon in (
             {},
             {"aware": False},
@@ -539,17 +630,27 @@ class TestCarbonValidation(unittest.TestCase):
             with self.subTest(carbon=carbon):
                 self._check(carbon)
 
-    def test_invalid_types(self):
-        for carbon in (False, [], "carbon", {"aware": 1}, {"aware": "true"},
-                       {"aware": True, "max-delay": True},
-                       {"aware": True, "max-delay": "6h"},
-                       {"aware": True, "max-delay": None}):
+    def test_02_invalid_types(self):
+        for carbon in (
+            False,
+            [],
+            "carbon",
+            {"aware": 1},
+            {"aware": "true"},
+            {"aware": True, "max-delay": True},
+            {"aware": True, "max-delay": "6h"},
+            {"aware": True, "max-delay": None},
+        ):
             with self.subTest(carbon=carbon), self.assertRaises(TypeError):
                 self._check(carbon)
 
-    def test_invalid_bounds_and_combinations(self):
-        for carbon in ({"aware": True}, {"max-delay": 10},
-                       {"aware": False, "max-delay": 10}, {"awre": True}):
+    def test_03_invalid_bounds_and_combinations(self):
+        for carbon in (
+            {"aware": True},
+            {"max-delay": 10},
+            {"aware": False, "max-delay": 10},
+            {"awre": True},
+        ):
             with self.subTest(carbon=carbon), self.assertRaises(ValueError):
                 self._check(carbon)
         for delay in (-1, float("inf"), float("-inf"), float("nan"), 2**63, 10**1000):
