@@ -394,6 +394,52 @@ void check_encoding (void)
         "flux_jobspec1_check NULL fails with EINVAL and error buf set");
 }
 
+static void check_attr_shell (void)
+{
+    const struct {
+        const char *json;
+        const char *error;
+    } cases[] = {
+        { "{}", NULL },
+        { "{\"options\": {}}", NULL },
+        { "\"buffer\"", "attributes.system.shell must be a dictionary" },
+        { "42", "attributes.system.shell must be a dictionary" },
+        { "true", "attributes.system.shell must be a dictionary" },
+        { "null", "attributes.system.shell must be a dictionary" },
+        { "[]", "attributes.system.shell must be a dictionary" },
+        { "{\"options\": \"buffer\"}",
+          "attributes.system.shell.options must be a dictionary" },
+        { "{\"options\": null}",
+          "attributes.system.shell.options must be a dictionary" },
+        { "{\"options\": []}",
+          "attributes.system.shell.options must be a dictionary" },
+    };
+    char *argv[] = { "true" };
+
+    for (size_t i = 0; i < ARRAY_SIZE (cases); i++) {
+        flux_jobspec1_t *jobspec;
+        flux_jobspec1_error_t error = { 0 };
+        json_t *shell = NULL;
+        int rc;
+
+        if (!(jobspec = flux_jobspec1_from_command (1, argv, NULL,
+                                                   1, 1, 1, 0, 5.0))
+            || !(shell = json_loads (cases[i].json, JSON_DECODE_ANY, NULL)))
+            BAIL_OUT ("cannot create shell validation test jobspec");
+        if (flux_jobspec1_attr_pack (jobspec, "system.shell", "O", shell) < 0)
+            BAIL_OUT ("cannot set system.shell");
+        rc = flux_jobspec1_attr_check (jobspec, &error);
+        ok (cases[i].error
+                ? rc < 0 && streq (error.text, cases[i].error)
+                : rc == 0,
+            "system.shell=%s is %s",
+            cases[i].json,
+            cases[i].error ? "invalid with expected error" : "valid");
+        json_decref (shell);
+        flux_jobspec1_destroy (jobspec);
+    }
+}
+
 void check_bad_args (void)
 {
     char *argv[] = {"this", "is", "a", "test"};
@@ -425,6 +471,7 @@ int main (int argc, char *argv[])
     check_attr ();
     check_encoding ();
     check_bad_args ();
+    check_attr_shell ();
 
     done_testing ();
     return 0;

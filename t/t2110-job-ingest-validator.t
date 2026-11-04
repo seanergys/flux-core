@@ -35,6 +35,16 @@ ingest_module ()
 test_expect_success 'flux job-validator works' '
 	flux run --dry-run hostname | flux job-validator --jobspec-only
 '
+
+for jobspec in ${JOBSPEC}/invalid/shell*.yaml; do
+	test_expect_success "job-ingest rejects $(basename $jobspec)" "
+		$Y2J <$jobspec >invalid-shell.json &&
+		test_must_fail flux job submit --urgency=0 invalid-shell.json \\
+			2>invalid-shell.err &&
+		grep attributes.system.shell invalid-shell.err
+	"
+done
+
 test_expect_success 'flux job-validator detects invalid input' '
 	flux run --dry-run hostname | test_must_fail flux job-validator \
 		2>invalid.error &&

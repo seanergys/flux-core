@@ -934,6 +934,32 @@ class TestFromBatch(unittest.TestCase):
         self.assertEqual(js.jobspec["attributes"]["system"]["job"]["name"], "batch")
 
 
+class TestShellValidation(unittest.TestCase):
+    def _check(self, shell):
+        spec = json.loads(BASIC_JOBSPEC)
+        spec["attributes"]["system"]["shell"] = shell
+        return JobspecV1(**spec)
+
+    def test_valid_objects(self):
+        for shell in ({}, {"options": {}}, {"options": {"verbose": 1}}):
+            with self.subTest(shell=shell):
+                self._check(shell)
+
+    def test_invalid_shell_types(self):
+        for shell in (None, 42, True, "buffer", []):
+            with self.subTest(shell=shell), self.assertRaisesRegex(
+                TypeError, r"attributes\.system\.shell must be a mapping"
+            ):
+                self._check(shell)
+
+    def test_invalid_options_types(self):
+        for options in (None, 42, True, "buffer", []):
+            with self.subTest(options=options), self.assertRaisesRegex(
+                TypeError, r"attributes\.system\.shell\.options must be a mapping"
+            ):
+                self._check({"options": options})
+
+
 class TestFromNestCommand(unittest.TestCase):
     def test_01_broker_opts_not_mutated(self):
         bopts = ["-Sfoo"]

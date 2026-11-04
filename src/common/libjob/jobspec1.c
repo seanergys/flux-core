@@ -411,10 +411,15 @@ static int attr_system_check (json_t *o, flux_jobspec1_error_t *error)
         }
         else if (streq (key, "shell")) {
             json_t *opt;
+
+            if (!json_is_object (value)) {
+                errprintf (error, "attributes.system.shell must be a dictionary");
+                return -1;
+            }
             if ((opt = json_object_get (value, "options"))
                 && !json_is_object (opt)) {
                 errprintf (error,
-                           "attributes.shell.options must be a dictionary");
+                           "attributes.system.shell.options must be a dictionary");
                 return -1;
             }
         }

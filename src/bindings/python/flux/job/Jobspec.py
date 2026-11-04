@@ -398,6 +398,12 @@ class Jobspec(object):
                 raise TypeError("attributes.system.dependencies must be a list")
             for dependency in system["dependencies"]:
                 _validate_dependency(dependency)
+        if "shell" in system:
+            shell = system["shell"]
+            if not isinstance(shell, abc.Mapping):
+                raise TypeError("attributes.system.shell must be a mapping")
+            if "options" in shell and not isinstance(shell["options"], abc.Mapping):
+                raise TypeError("attributes.system.shell.options must be a mapping")
         if "constraints" in system:
             _validate_constraint(system["constraints"])
 
