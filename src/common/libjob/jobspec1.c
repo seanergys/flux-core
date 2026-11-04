@@ -345,6 +345,37 @@ error:
     return -1;
 }
 
+static int attr_dependencies_check (json_t *o, flux_jobspec1_error_t *error)
+{
+    size_t index;
+    json_t *el;
+    const char *scheme;
+    const char *val;
+
+    if (!json_is_array (o)) {
+        errprintf (error, "attributes.system.dependencies must be an array");
+        return -1;
+    }
+    json_array_foreach (o, index, el) {
+        if (!json_is_object (el)) {
+            errprintf (error,
+                       "attributes.system.dependencies elements"
+                       " must be an object");
+            return -1;
+        }
+        if (json_unpack (el,
+                         "{s:s s:s}",
+                         "scheme", &scheme,
+                         "value", &val) < 0) {
+            errprintf (error,
+                       "attributes.system.dependencies elements"
+                       " must contain scheme and value strings");
+            return -1;
+        }
+    }
+    return 0;
+}
+
 static int attr_system_check (json_t *o, flux_jobspec1_error_t *error)
 {
     const char *key;
@@ -375,33 +406,8 @@ static int attr_system_check (json_t *o, flux_jobspec1_error_t *error)
             }
         }
         else if (streq (key, "dependencies")) {
-            size_t index;
-            json_t *el;
-            const char *scheme;
-            const char *val;
-
-            if (!json_is_array (value)) {
-                errprintf (error,
-                           "attributes.system.dependencies must be an array");
+            if (attr_dependencies_check (value, error) < 0)
                 return -1;
-            }
-            json_array_foreach (value, index, el) {
-                if (!json_is_object (el)) {
-                    errprintf (error,
-                               "attributes.system.dependencies elements"
-                               " must be an object");
-                    return -1;
-                }
-                if (json_unpack (el,
-                                 "{s:s s:s}",
-                                 "scheme", &scheme,
-                                 "value", &val) < 0) {
-                    errprintf (error,
-                               "attributes.system.dependencies elements"
-                               " must contain scheme and value strings");
-                    return -1;
-                }
-            }
         }
         else if (streq (key, "shell")) {
             json_t *opt;
