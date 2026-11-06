@@ -21,7 +21,8 @@ jobtap_plugin_LTLIBRARIES = \
 	plugins/submit-hold.la \
 	plugins/alloc-bypass.la \
 	plugins/alloc-check.la \
-	plugins/perilog.la
+    plugins/perilog.la \
+    plugins/mig-reconf.la
 
 libjob_manager_la_SOURCES = \
 	job-manager.c \
@@ -82,7 +83,8 @@ libjob_manager_la_SOURCES = \
 	plugins/update-duration.c \
 	plugins/validate-duration.c \
 	plugins/history.c \
-	plugins/post-event.c
+    plugins/post-event.c \
+    plugins/mig-reconf.c
 
 fluxinclude_HEADERS = \
 	jobtap.h
@@ -122,6 +124,15 @@ plugins_perilog_la_LDFLAGS = \
 	$(fluxplugin_ldflags) \
 	-module
 
+plugins_mig_reconf_la_SOURCES = \
+    plugins/mig-reconf.c
+plugins_mig_reconf_la_LDFLAGS = \
+    $(fluxplugin_ldflags) \
+    -module
+plugins_mig_reconf_la_LIBADD = \
+    $(top_builddir)/src/common/libidset/libidset.la \
+    $(FLUX_CORE_LIBS) \
+    $(JANSSON_LIBS)
 
 TESTS = \
 	test_job.t \

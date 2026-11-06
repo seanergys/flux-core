@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "execution": {
+    "R_lite": [
+      {
+        "rank": "0",
+        "children": {
+          "core": "0-15",
+          "gpu": "0"
+        }
+      }
+    ],
+    "nodelist": [
+      "i10se29"
+    ],
+    "properties": {
+      "8g40gbx1": "0",
+      "1g5gbx7": "",
+      "1c7g40gbx7": ""
+    },
+    "mig_flags": {
+      "8g40gbx1": "0",
+      "1g5gbx7": "1",
+      "1c7g40gbx7": "1"
+    },
+    "gi_options": {
+      "8g40gbx1": "",
+      "1g5gbx7": "1g.5gb,1g.5gb,1g.5gb,1g.5gb,1g.5gb,1g.5gb,1g.5gb",
+      "1c7g40gbx7": "7g.40gb"
+    },
+    "ci_options": {
+      "8g40gbx1": "",
+      "1g5gbx7": "1g.5gb",
+      "1c7g40gbx7": "1c.7g.40gb,1c.7g.40gb,1c.7g.40gb,1c.7g.40gb,1c.7g.40gb,1c.7g.40gb,1c.7g.40gb"
+    },
+    "gpu_idsets": {
+      "8g40gbx1": "0",
+      "1g5gbx7": "0-6",
+      "1c7g40gbx7": "0-6"
+    }
+  }
+}
