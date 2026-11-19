@@ -1,0 +1,154 @@
+diff --git a/src/common/librlist/rhwloc.c b/src/common/librlist/rhwloc.c
+index 4669f15a6..951f7e561 100644
+--- a/src/common/librlist/rhwloc.c
++++ b/src/common/librlist/rhwloc.c
+@@ -31,6 +31,9 @@
+ #include "rlist_private.h"
+ #include "rhwloc.h"
+ 
++#include <unistd.h>
++#include <sys/wait.h>
++
+ 
+ /*  Common hwloc_topology_init() and flags for Flux hwloc usage:
+  */
+@@ -239,7 +242,8 @@ err:
+ char *rhwloc_local_topology_xml (rhwloc_flags_t rflags)
+ {
+     char *result;
+-    hwloc_topology_t topo = rhwloc_local_topology_load (rflags);
++    //hwloc_topology_t topo = rhwloc_local_topology_load (rflags);
++    hwloc_topology_t topo = rhwloc_local_topology_load_by_child (rflags);
+     result = topo_xml_export (topo);
+     hwloc_topology_destroy (topo);
+     return result;
+@@ -566,7 +570,9 @@ struct rlist *rlist_from_hwloc (int rank, const char *xml)
+     if (xml)
+         topo = rhwloc_xml_topology_load (xml, RHWLOC_NO_RESTRICT);
+     else
+-        topo = rhwloc_local_topology_load (0);
++        topo = rhwloc_local_topology_load_by_child (0);
++        //topo = rhwloc_local_topology_load (0);
++
+     if (!topo)
+         goto fail;
+     if (!(ids = rhwloc_core_idset_string (topo, NULL))
+@@ -595,5 +601,86 @@ fail:
+     return NULL;
+ }
+ 
++static ssize_t read_exact (int fd, void *buf, size_t count)
++{
++    size_t total = 0;
++    while (total < count) {
++        ssize_t n = read (fd, (char *)buf + total, count - total);
++        if (n <= 0) {
++            if (n < 0 && errno == EINTR)
++                continue;
++            return -1;
++        }
++        total += n;
++    }
++    return total;
++}
++
++
++/* Load hardware topology in a isolated child process.
++ */
++hwloc_topology_t rhwloc_local_topology_load_by_child (rhwloc_flags_t flags)
++{
++    int pipefd[2];
++    if (pipe (pipefd) < 0)
++        return NULL;
++
++    pid_t pid = fork ();
++    if (pid < 0) {
++        close (pipefd[0]);
++        close (pipefd[1]);
++        return NULL;
++    }
++
++    if (pid == 0) {
++        /* Child process: Loads NVML/hwloc into its own FD table */
++        close (pipefd[0]); /* Close read end */
++
++        hwloc_topology_t topo = rhwloc_local_topology_load (flags);
++        if (topo) {
++            char *xml = NULL;
++            int len = 0;
++
++            /* Export topology tree to XML buffer */
++            if (hwloc_topology_export_xmlbuffer (topo, &xml, &len, 0) == 0) {
++                /* Send length and XML payload to parent */
++                ssize_t ret;
++                ret = write(pipefd[1], &len, sizeof (len));
++                ret = write(pipefd[1], xml, len);
++                (void) ret;
++                hwloc_free_xmlbuffer (topo, xml);
++            }
++            hwloc_topology_destroy (topo);
++        }
++
++        close (pipefd[1]);
++        _exit (0); /* OS closes all /dev/nvidia* FDs opened by this child */
++    }
++
++    /* Parent process (flux-broker): Never touches /dev/nvidia* */
++    close (pipefd[1]); /* Close write end */
++
++    int len = 0;
++    hwloc_topology_t parent_topo = NULL;
++
++    if (read_exact (pipefd[0], &len, sizeof (len)) == sizeof (len) && len > 0) {
++        char *xml = malloc (len + 1);
++        if (xml) {
++            if (read_exact (pipefd[0], xml, len) == len) {
++                xml[len] = '\0';
++
++                parent_topo = rhwloc_xml_topology_load (xml, flags);
++            }
++            free (xml);
++        }
++    }
++
++    close (pipefd[0]);
++    waitpid (pid, NULL, 0);
++
++    return parent_topo;
++}
++
++
+ /* vi: ts=4 sw=4 expandtab
+  */
+diff --git a/src/common/librlist/rhwloc.h b/src/common/librlist/rhwloc.h
+index ccb3d278b..3e44dc535 100644
+--- a/src/common/librlist/rhwloc.h
++++ b/src/common/librlist/rhwloc.h
+@@ -82,4 +82,12 @@ int rhwloc_count_type (hwloc_topology_t topo, const char *type);
+  */
+ struct rlist *rlist_from_hwloc (int my_rank, const char *xml);
+ 
++/*  Load hardware topology in a isolated child process, in order to
++ *  surely close libnvidia-ml / hwloc file descriptors on /dev/nvidia*
++ *  when the child exits (needed for MIG reconfiguration on Ampere GPUs)
++ */
++hwloc_topology_t rhwloc_local_topology_load_by_child (rhwloc_flags_t flags);
++
++
++
+ #endif /* !HAVE_UTIL_RHWLOC */
+diff --git a/src/common/librlist/test/rhwloc.c b/src/common/librlist/test/rhwloc.c
+index 1ceca5fff..595772803 100644
+--- a/src/common/librlist/test/rhwloc.c
++++ b/src/common/librlist/test/rhwloc.c
+@@ -820,7 +820,9 @@ void test_cores_to_cpuset (void)
+     flux_error_t error;
+     char *cores;
+ 
+-    topo = rhwloc_local_topology_load (RHWLOC_NO_RESTRICT);
++    //topo = rhwloc_local_topology_load (RHWLOC_NO_RESTRICT);
++    topo = rhwloc_local_topology_load_by_child (RHWLOC_NO_RESTRICT);
++
+     if (!topo)
+         BAIL_OUT ("rhwloc_local_topology_load failed");
+ 
