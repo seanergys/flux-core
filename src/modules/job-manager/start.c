@@ -315,7 +315,6 @@ static void start_response_cb (flux_t *h,
             rlist_destroy(remaining_list);
             
         }
-        free(idset);
     }
     else if (streq (type, "exception")) {
         int xseverity;

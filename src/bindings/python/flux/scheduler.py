@@ -54,6 +54,7 @@ import heapq
 import inspect
 import json
 import time
+import syslog
 from collections.abc import Mapping
 from typing import Optional
 

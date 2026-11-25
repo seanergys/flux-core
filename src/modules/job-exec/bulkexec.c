@@ -332,8 +332,6 @@ static void exit_cb (struct bulk_exec *exec,
         || !(ctx = bulk_exec_aux_get (exec, "ctx")))
         return;
 
-    ctx->exit_count++;
-
     /* Check if any release reqs are now complete */
     struct bulk_exec_release_req *req = zlist_first (bulk_exec_get_release_reqs(exec));
     while (req) {
