@@ -50,6 +50,12 @@ struct alloc {
     unsigned int alloc_limit;   // will have a value of 0 in mode=unlimited
     char *sched_sender;         // scheduler uuid for disconnect processing
     json_t *resource_status_cache;
+    flux_t *parent_instance;
+};
+
+struct alloc_ctx {
+    flux_t *h;
+    const flux_msg_t *msg;
 };
 
 static void alloc_resource_status_invalidate (struct alloc *alloc);
@@ -668,6 +674,171 @@ bool alloc_sched_ready (struct alloc *alloc)
     return alloc->scheduler_is_online;
 }
 
+struct realloc_ctx {
+    flux_t *h;
+    const flux_msg_t *msg;
+    struct job *job;
+};
+
+/* recives RESPONSE from scheduler/parent instance for dynamic allocation request. 
+ * forwards response to requestor  
+ * Note: arg is the original request msg
+ */
+static void dyn_alloc_response_completion (flux_future_t *f, void *arg)
+{
+    struct realloc_ctx *ctx = arg;
+    flux_t *h = ctx->h;
+    flux_jobid_t jobid;
+    json_t *full_R = NULL;
+    //json_t *R_delta_add;
+    int type;
+
+    flux_log(h, LOG_DEBUG, "received realloc response from scheduler");
+
+    if (flux_rpc_get_unpack (f, "{s:i s:I, s:O}", "type", &type, "jobid", &jobid, "R", &full_R) < 0){
+        flux_log(ctx->h, LOG_WARNING, "pmix-alloc request: %s", future_strerror (f, errno));
+        flux_respond_error(ctx->h, ctx->msg, -1, "unable to unpack response");
+        goto out;
+    }
+
+    /* Note: this currently skips adapting the R_redacted for release responses */
+    if (json_is_object(full_R) && json_object_size(full_R) != 0) {
+        struct job *job = ctx->job;
+        (void)json_object_del (full_R, "scheduling");
+        job->R_redacted = full_R;
+    }
+
+    flux_respond_pack(h, ctx->msg, "{s:i s:O}", "type", type, "R", full_R);
+
+out:
+    flux_msg_decref(ctx->msg);
+    free(ctx);
+}
+
+
+/* recives REQUEST from shell/child instance for dynamic allocation request. 
+ * forwards REQUEST to parent or local scheduler  
+ * Note: arg is job_ctx
+ */
+static void dyn_alloc_request (flux_t *h,
+                            flux_msg_handler_t *mh,
+                            const flux_msg_t *msg,
+                            void *arg)
+{
+    struct job_manager *job_ctx = arg;
+    struct alloc *alloc = job_ctx->alloc;
+    struct realloc_ctx *ctx; 
+    flux_future_t *f = NULL;
+    flux_jobid_t jobid;
+    json_t *jobspec_add = NULL;
+    json_t *jobspec_sub = NULL;
+    struct job *job;
+    char *s;
+
+    flux_log (h, LOG_CRIT, "recived allocation request");
+
+    /* TODO: DO whatever is necessary for LEVEL 'job_manager' before forwarding request to parent/scheduler */
+
+    ctx = calloc(1, sizeof(*ctx));
+    ctx->h = h;
+    ctx->msg = flux_msg_incref(msg);
+
+    if (flux_msg_unpack (msg,
+            "{s:I s?:O s?:O}",
+            "jobid",
+            &jobid,
+            "spec_add",
+            &jobspec_add,
+            "spec_sub",
+            &jobspec_sub) < 0) {
+        flux_log_error (h, "%s: %s", __FUNCTION__, "failed to unpack request data");
+        flux_respond_error(h, msg, EINVAL, "failed to unpack request");
+        free(ctx);
+        return;
+    }
+
+    if (!(job = zhashx_lookup (job_ctx->active_jobs, &jobid))) {
+        if (!(job = zhashx_lookup (job_ctx->inactive_jobs, &jobid))) {
+            flux_respond_error(h, msg, ENOENT, "unknown job id");
+            return;
+        }
+        else {
+            flux_respond_error(h, msg, EINVAL, "jo is inactive");
+            return;
+        }
+        return;
+    }
+
+    ctx->job = job;
+
+    if(alloc->parent_instance){
+
+        flux_log (h, LOG_DEBUG, "forwarding allocation request to parent instance");
+        
+        /* forward to parent instance */
+        if( !(f = flux_rpc_pack(alloc->parent_instance, 
+                    "job-manager.dyn_alloc_request", 
+                    FLUX_NODEID_ANY, 
+                    0, 
+                    "{s:I s?:O s?:O}",
+                    "jobid", jobid,
+                    "spec_add", jobspec_add,
+                    "spec_sub", jobspec_sub)) 
+            || flux_future_then (f,
+                                 -1,
+                                 dyn_alloc_response_completion,
+                                 (void *) ctx) < 0) 
+        {
+            
+            flux_log (h, LOG_DEBUG, "failed to send allocation to parent instance");
+            return;
+        }
+        flux_log (ctx->h, LOG_DEBUG, "forwarded allocation request to parent instance");
+    }else if(alloc->scheduler_is_online){
+
+
+        json_t *req = json_pack("{s:I}",
+                        "jobid", jobid);
+
+        if (jobspec_add)
+            json_object_set(req, "spec_add", jobspec_add);
+
+        if (jobspec_sub)
+            json_object_set(req, "spec_sub", jobspec_sub);
+
+        s = json_dumps(req, JSON_COMPACT);
+        json_decref(req);
+
+        flux_log(h, LOG_DEBUG, "dyn_alloc_request payload: %s", s);
+
+        f = flux_rpc(h,
+            "sched.dyn_alloc_request",
+            s,
+            FLUX_NODEID_ANY,
+            0);
+        
+            free(s);
+
+        if (!f) {
+            flux_log_error(h, "%s:%s", __FUNCTION__, "Could not call sched.dyn_alloc_request");
+            free(ctx);
+            return;
+        }
+
+        if (flux_future_then(f, -1, dyn_alloc_response_completion, ctx) < 0) {
+            flux_log_error(h, "%s:%s", __FUNCTION__, "TODO");
+            free(ctx);
+            return;
+        }
+    }else{
+        flux_log_error (h, "%s: %s", __FUNCTION__, 
+            "failed to forward request: no scheduler or parent instance found");
+    }
+
+    // TODO: refcount on jobspec_add??
+}
+
+
 static void alloc_query_cb (flux_t *h,
                             flux_msg_handler_t *mh,
                             const flux_msg_t *msg,
@@ -812,6 +983,11 @@ static const struct flux_msg_handler_spec htab[] = {
         resource_status_cb,
         0
     },
+    {   FLUX_MSGTYPE_REQUEST,
+        "job-manager.dyn_alloc_request",
+        dyn_alloc_request,
+        0
+    },
     {   FLUX_MSGTYPE_RESPONSE,
         "sched.alloc",
         alloc_response_cb,
@@ -823,6 +999,7 @@ static const struct flux_msg_handler_spec htab[] = {
 struct alloc *alloc_ctx_create (struct job_manager *ctx)
 {
     struct alloc *alloc;
+    const char *parent_uri;
     flux_reactor_t *r = flux_get_reactor (ctx->h);
 
     if (!(alloc = calloc (1, sizeof (*alloc))))
@@ -840,6 +1017,23 @@ struct alloc *alloc_ctx_create (struct job_manager *ctx)
         errno = ENOMEM;
         goto error;
     }
+
+    /* If we have a parent, connect to it so we can forward alloc requests */
+    alloc->parent_instance = NULL;
+    if ((parent_uri = flux_attr_get (ctx->h, "parent-uri"))){
+        if(! (alloc->parent_instance = flux_open (parent_uri, 0)) ){
+            goto error;
+        }
+        /*  Associate the main flux_t handle reactor with the parent handle
+         *  reactor so that events from both can be handled with the single
+         *  reactor instance:
+         */
+        if (flux_set_reactor (alloc->parent_instance, flux_get_reactor (ctx->h)) < 0) {
+            flux_log_error (ctx->h, "flux_set_reactor");
+            goto error;
+        }
+    }
+
     flux_watcher_start (alloc->prep);
     flux_watcher_start (alloc->check);
     return alloc;
