@@ -51,10 +51,14 @@ struct job {
     const char *cwd;
     const char *project;
     const char *bank;
+    int carbon_aware;
+    double carbon_max_delay;
     int ntasks;
     int ntasks_per_node_on_node_count;  /* flag for ntasks calculation */
     int ntasks_per_core_on_node_count;  /* flag for ntasks calculation */
     int ncores;
+    int power_aware;
+    double power_min_percent;           /* -1 when no floor was declared */
     double duration;
     int nnodes;
     char *ranks;

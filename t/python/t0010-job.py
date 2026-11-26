@@ -532,6 +532,8 @@ class TestJob(unittest.TestCase):
             "queue",
             "project",
             "bank",
+            "carbon_aware",
+            "carbon_max_delay",
             "ntasks",
             "ncores",
             "duration",
@@ -548,6 +550,8 @@ class TestJob(unittest.TestCase):
             "annotations",
             "waitstatus",
             "dependencies",
+            "power_aware",
+            "power_min_percent",
             "all",
         ]
         valid_attrs = self.fh.rpc("job-list.list-attrs", "{}").get()["attrs"]

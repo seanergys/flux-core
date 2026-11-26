@@ -90,6 +90,32 @@ def _validate_keys(expected, given, keys_optional=False, allow_additional=False)
             raise ValueError("Extraneous key ({})".format(extraneous_key))
 
 
+def _validate_power(power):
+    """Validate consent to reduced power and its optional relative floor.
+
+    Unknown subkeys are rejected to catch misspelled consent or bounds.
+    An empty object does not grant consent.
+    """
+    if not isinstance(power, abc.Mapping):
+        raise TypeError("attributes.system.power must be a mapping")
+    for key in power:
+        if key not in ("aware", "min-percent"):
+            raise ValueError(f"unknown key {key} in attributes.system.power")
+    if "aware" in power and not isinstance(power["aware"], bool):
+        raise TypeError("attributes.system.power.aware must be a boolean")
+    if "min-percent" in power:
+        percent = power["min-percent"]
+        if isinstance(percent, bool) or not isinstance(percent, (int, float)):
+            raise TypeError("attributes.system.power.min-percent must be a number")
+        if not 0 < percent <= 100 or not math.isfinite(percent):
+            raise ValueError(
+                "attributes.system.power.min-percent must be finite "
+                "and in the range (0,100]"
+            )
+        if power.get("aware") is not True:
+            raise ValueError("attributes.system.power.min-percent requires aware=true")
+
+
 def _validate_dependency(dep):
     _validate_keys(["scheme", "value"], dep.keys(), allow_additional=True)
     if not isinstance(dep["scheme"], str):
@@ -181,6 +207,33 @@ def _validate_constraint(constraints):
         raise TypeError("constraints must be a mapping")
     for operator, arg in constraints.items():
         _validate_constraint_op(operator, arg)
+
+
+def _validate_carbon(carbon):
+    """Validate a bounded declaration of consent to carbon-aware scheduling."""
+    if not isinstance(carbon, abc.Mapping):
+        raise TypeError("attributes.system.carbon must be a mapping")
+    for key in carbon:
+        if key not in ("aware", "max-delay"):
+            raise ValueError(f"unknown key {key} in attributes.system.carbon")
+    if "aware" in carbon and not isinstance(carbon["aware"], bool):
+        raise TypeError("attributes.system.carbon.aware must be a boolean")
+    if "max-delay" in carbon:
+        delay = carbon["max-delay"]
+        if isinstance(delay, bool) or not isinstance(delay, (int, float)):
+            raise TypeError("attributes.system.carbon.max-delay must be a number")
+        if isinstance(delay, int) and delay > 2**63 - 1:
+            raise ValueError(
+                "attributes.system.carbon.max-delay exceeds the JSON integer range"
+            )
+        if delay < 0 or not math.isfinite(delay):
+            raise ValueError(
+                "attributes.system.carbon.max-delay must be finite and nonnegative"
+            )
+        if carbon.get("aware") is not True:
+            raise ValueError("attributes.system.carbon.max-delay requires aware=true")
+    elif carbon.get("aware") is True:
+        raise ValueError("attributes.system.carbon.aware=true requires max-delay")
 
 
 def validate_jobspec(jobspec, require_version=None):
@@ -393,13 +446,23 @@ class Jobspec(object):
 
     @staticmethod
     def _validate_system_attributes(system):
+        if "power" in system:
+            _validate_power(system["power"])
         if "dependencies" in system:
             if not isinstance(system["dependencies"], abc.Sequence):
                 raise TypeError("attributes.system.dependencies must be a list")
             for dependency in system["dependencies"]:
                 _validate_dependency(dependency)
+        if "shell" in system:
+            shell = system["shell"]
+            if not isinstance(shell, abc.Mapping):
+                raise TypeError("attributes.system.shell must be a mapping")
+            if "options" in shell and not isinstance(shell["options"], abc.Mapping):
+                raise TypeError("attributes.system.shell.options must be a mapping")
         if "constraints" in system:
             _validate_constraint(system["constraints"])
+        if "carbon" in system:
+            _validate_carbon(system["carbon"])
 
     @staticmethod
     def _create_resource(res_type, count, with_child=None, exclusive=False):
@@ -1780,10 +1843,14 @@ class JobspecV1(Jobspec):
         taskmap=None,
         dependency=None,
         requires=None,
+        power_aware=None,
+        power_min_percent=None,
         shell_options=None,
         time_limit=None,
         attributes=None,
         add_file=None,
+        carbon_aware=None,
+        carbon_max_delay=None,
         **kwargs,
     ):
         """Apply submission options to this jobspec.
@@ -1894,6 +1961,34 @@ class JobspecV1(Jobspec):
                   explicit octal permissions.
 
                 Corresponds to ``--add-file``.
+            power_aware (bool): Consent to reduced-power execution by a
+                supporting scheduler or site power-management policy.
+                Sets ``system.power.aware``.
+                ``None`` leaves an existing declaration untouched; ``False``
+                explicitly disables consent and removes an existing floor.
+                The declaration has no effect without a site power policy.
+                Corresponds to ``--power-aware``.
+            power_min_percent (float): Minimum permitted power cap as a
+                percentage of the site's nominal power reference, finite
+                and in ``(0,100]``. This does not set a lower bound on
+                instantaneous measured consumption.
+                Requires ``power_aware=True``. Omitting the floor leaves its
+                choice to site policy. Sets ``system.power.min-percent``.
+                Corresponds to ``--power-min-percent``.
+
+            carbon_aware (bool): Consent to delaying this job for a lower
+                carbon intensity. Requires a finite *carbon_max_delay* in
+                the resulting declaration. ``False`` explicitly withdraws
+                consent and removes the bound; ``None`` leaves an existing
+                declaration unchanged. The declaration has no effect unless
+                a supporting scheduler or plugin is configured.
+            carbon_max_delay (str or float): Maximum carbon-related delay,
+                in seconds or Flux Standard Duration (e.g. ``"6h"``).
+                Requires *carbon_aware=True*. The value must be finite and
+                nonnegative; zero allows no carbon-related delay. A scheduler
+                or plugin implementing a carbon policy must stop deferring the
+                job for carbon reasons at submission time plus this duration.
+                Other scheduling conditions remain.
 
         Returns:
             self, to allow method chaining.
@@ -2015,6 +2110,31 @@ class JobspecV1(Jobspec):
                 "taskmap", URIArg(merged.taskmap, "taskmap").entry
             )
 
+        # Validate named inputs before generic attributes can override them.
+        power_options = {}
+        if merged.power_aware is not None:
+            power_options["aware"] = merged.power_aware
+        if merged.power_min_percent is not None:
+            percent = merged.power_min_percent
+            # CLI values stay strings until bulksubmit expands its templates.
+            # Explicit Python keyword arguments retain strict numeric types.
+            if isinstance(percent, str) and power_min_percent is None:
+                try:
+                    percent = float(percent)
+                except ValueError as exc:
+                    raise ValueError("--power-min-percent must be a number") from exc
+            power_options["min-percent"] = percent
+        _validate_power(power_options)
+        if power_options:
+            power = self.attributes["system"].get("power", {})
+            if not isinstance(power, abc.Mapping):
+                _validate_power(power)
+            power = dict(power)
+            power.update(power_options)
+            if merged.power_aware is False:
+                power.pop("min-percent", None)
+            self.setattr("system.power", power)
+
         # dependencies
         if merged.dependency is not None:
             self.setattr(
@@ -2030,6 +2150,32 @@ class JobspecV1(Jobspec):
                 )
             except ConstraintSyntaxError as exc:
                 raise ValueError(f"--requires='{constraint}': {exc}")
+
+        # Carbon consent is independent of walltime. Validate the explicit
+        # bound before generic attributes can override the declaration below.
+        if merged.carbon_aware is not None or merged.carbon_max_delay is not None:
+            if merged.carbon_aware is not None and not isinstance(
+                merged.carbon_aware, bool
+            ):
+                raise TypeError("carbon_aware must be a boolean")
+            if merged.carbon_max_delay is not None and merged.carbon_aware is not True:
+                raise ValueError("--carbon-max-delay requires --carbon-aware")
+            carbon = dict(self.jobspec["attributes"]["system"].get("carbon", {}))
+            if merged.carbon_aware is False:
+                carbon["aware"] = False
+                carbon.pop("max-delay", None)
+            elif merged.carbon_aware is True:
+                carbon["aware"] = True
+            if merged.carbon_max_delay is not None:
+                if isinstance(merged.carbon_max_delay, bool):
+                    raise TypeError("carbon_max_delay must be a duration")
+                try:
+                    delay = decode_duration(merged.carbon_max_delay)
+                except OverflowError as exc:
+                    raise ValueError("carbon_max_delay must be finite") from exc
+                _validate_carbon({"aware": True, "max-delay": delay})
+                carbon["max-delay"] = delay
+            self.setattr("system.carbon", carbon)
 
         # setopt strings (namespace-only, CLI path) then shell_options dict
         for keyval in getattr(merged, "setopt", None) or []:
@@ -2072,5 +2218,10 @@ class JobspecV1(Jobspec):
                         merged.__dict__[dest] = opt.kwargs.get("default")
                 registry.preinit(merged)
             registry.modify_jobspec(merged, self)
+        if "power" in self.attributes["system"]:
+            _validate_power(self.attributes["system"]["power"])
+
+        if "carbon" in self.jobspec["attributes"]["system"]:
+            _validate_carbon(self.jobspec["attributes"]["system"]["carbon"])
 
         return self

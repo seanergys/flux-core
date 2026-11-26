@@ -110,6 +110,8 @@ class Xcmd:
         "tasks_per_core": "--tasks-per-core=",
         "gpus_per_node": "--gpus-per-node=",
         "time_limit": "-t",
+        "carbon_max_delay": "--carbon-max-delay=",
+        "carbon_aware": "--carbon-aware",
         "env": "--env=",
         "env_file": "--env-file=",
         "env_remove": "--env-remove=",
@@ -132,6 +134,8 @@ class Xcmd:
         "flags": "--flags=",
         "begin_time": "--begin-time=",
         "signal": "--signal=",
+        "power_aware": "--power-aware",
+        "power_min_percent": "--power-min-percent=",
     }
 
     class Xinput:
@@ -396,12 +400,38 @@ class MiniCmd:
             help="Submit a job to a specific named queue",
         )
         parser.add_argument(
+            "--carbon-aware",
+            action="store_true",
+            default=None,
+            help="Allow this job to be delayed for lower carbon intensity. "
+            + "Set the delay with --carbon-max-delay or --setattr=carbon.max-delay",
+        )
+        parser.add_argument(
+            "--carbon-max-delay",
+            type=str,
+            metavar="FSD",
+            help="Maximum carbon-related delay in seconds or Flux standard "
+            + "duration (e.g. 6h), finite and nonnegative; requires --carbon-aware",
+        )
+        parser.add_argument(
             "-t",
             "--time-limit",
             type=str,
             metavar="MIN|FSD",
             help="Time limit in minutes when no units provided, otherwise "
             + "in Flux standard duration, e.g. 30s, 2d, 1.5h",
+        )
+        parser.add_argument(
+            "--power-aware",
+            action="store_true",
+            default=None,
+            help="Allow reduced-power execution (requires a supporting site policy)",
+        )
+        parser.add_argument(
+            "--power-min-percent",
+            metavar="PERCENT",
+            help="Minimum permitted power cap as a percentage of nominal power "
+            + "in (0,100]. Requires --power-aware",
         )
         parser.add_argument(
             "--urgency",

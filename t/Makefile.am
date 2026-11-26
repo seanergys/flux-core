@@ -200,7 +200,9 @@ TESTSCRIPTS = \
 	t2275-job-duration-validator.t \
 	t2276-job-requires.t \
 	t2277-dependency-singleton.t \
+	t2279-job-carbon-aware.t \
 	t2280-job-memo.t \
+	t2281-job-power-aware.t \
 	t2290-job-update.t \
 	t2291-job-update-queue.t \
 	t2292-job-update-running.t \

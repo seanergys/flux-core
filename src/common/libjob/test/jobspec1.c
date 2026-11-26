@@ -259,6 +259,51 @@ void check_attr (void)
     flux_jobspec1_destroy (jobspec);
 }
 
+void check_attr_carbon (void)
+{
+    const struct {
+        const char *json;
+        bool valid;
+    } cases[] = {
+        {"{}", true},
+        {"{\"aware\": false}", true},
+        {"{\"aware\": true, \"max-delay\": 0}", true},
+        {"{\"aware\": true, \"max-delay\": 21600.5}", true},
+        {"false", false},
+        {"[]", false},
+        {"{\"aware\": 1}", false},
+        {"{\"aware\": \"true\"}", false},
+        {"{\"aware\": true}", false},
+        {"{\"max-delay\": 10}", false},
+        {"{\"aware\": false, \"max-delay\": 10}", false},
+        {"{\"aware\": true, \"max-delay\": -1}", false},
+        {"{\"aware\": true, \"max-delay\": true}", false},
+        {"{\"aware\": true, \"max-delay\": \"6h\"}", false},
+        {"{\"aware\": true, \"max-delay\": null}", false},
+        {"{\"awre\": true}", false},
+    };
+    size_t i;
+    char *argv[] = {"true"};
+
+    for (i = 0; i < ARRAY_SIZE (cases); i++) {
+        flux_jobspec1_t *jobspec;
+        flux_jobspec1_error_t error = {0};
+        json_t *carbon = NULL;
+
+        if (!(jobspec = flux_jobspec1_from_command (1, argv, NULL,
+                                                   1, 1, 1, 0, 5.0))
+            || !(carbon = json_loads (cases[i].json, JSON_DECODE_ANY, NULL)))
+            BAIL_OUT ("could not create carbon validation test jobspec");
+        if (flux_jobspec1_attr_pack (jobspec, "system.carbon", "O", carbon) < 0)
+            BAIL_OUT ("could not set carbon attribute");
+        ok ((flux_jobspec1_attr_check (jobspec, &error) == 0) == cases[i].valid,
+            "carbon=%s is %s", cases[i].json,
+            cases[i].valid ? "valid" : "invalid");
+        json_decref (carbon);
+        flux_jobspec1_destroy (jobspec);
+    }
+}
+
 void check_jobspec (void)
 {
     char *argv[] = {"this", "is", "a", "test"};
@@ -339,6 +384,54 @@ void check_jobspec (void)
     flux_jobspec1_destroy (jobspec);
 }
 
+static void check_attr_power (void)
+{
+    struct {
+        const char *json;
+        bool valid;
+    } cases[] = {
+        { "{}", true },
+        { "{\"aware\":true}", true },
+        { "{\"aware\":false}", true },
+        { "{\"aware\":true,\"min-percent\":50}", true },
+        { "{\"aware\":true,\"min-percent\":0.1}", true },
+        { "{\"aware\":true,\"min-percent\":100.0}", true },
+        { "null", false },
+        { "true", false },
+        { "[]", false },
+        { "{\"aware\":1}", false },
+        { "{\"aware\":\"true\"}", false },
+        { "{\"aware\":true,\"min-percent\":true}", false },
+        { "{\"aware\":true,\"min-percent\":\"50\"}", false },
+        { "{\"aware\":true,\"min-percent\":0}", false },
+        { "{\"aware\":true,\"min-percent\":-1}", false },
+        { "{\"aware\":true,\"min-percent\":100.1}", false },
+        { "{\"aware\":true,\"min-percent\":1e100}", false },
+        { "{\"min-percent\":50}", false },
+        { "{\"aware\":false,\"min-percent\":50}", false },
+        { "{\"awre\":true}", false },
+    };
+    char *argv[] = { "true" };
+
+    for (size_t i = 0; i < ARRAY_SIZE (cases); i++) {
+        flux_jobspec1_error_t error = { 0 };
+        flux_jobspec1_t *jobspec;
+        json_t *power = NULL;
+
+        if (!(jobspec = flux_jobspec1_from_command (1, argv, NULL, 1, 1, 1, 0, 5.0))
+            || !(power = json_loads (cases[i].json, JSON_DECODE_ANY, NULL)))
+            BAIL_OUT ("cannot create power test jobspec");
+        if (flux_jobspec1_attr_pack (jobspec, "system.power", "O", power) < 0)
+            BAIL_OUT ("cannot set system.power");
+        ok ((flux_jobspec1_attr_check (jobspec, &error) == 0) == cases[i].valid,
+            "attributes.system.power=%s is %s",
+            cases[i].json,
+            cases[i].valid ? "valid" : "invalid");
+        json_decref (power);
+        flux_jobspec1_destroy (jobspec);
+    }
+}
+
 void check_encoding (void)
 {
     char *argv[] = {"this", "is", "a", "test"};
@@ -394,6 +487,52 @@ void check_encoding (void)
         "flux_jobspec1_check NULL fails with EINVAL and error buf set");
 }
 
+static void check_attr_shell (void)
+{
+    const struct {
+        const char *json;
+        const char *error;
+    } cases[] = {
+        { "{}", NULL },
+        { "{\"options\": {}}", NULL },
+        { "\"buffer\"", "attributes.system.shell must be a dictionary" },
+        { "42", "attributes.system.shell must be a dictionary" },
+        { "true", "attributes.system.shell must be a dictionary" },
+        { "null", "attributes.system.shell must be a dictionary" },
+        { "[]", "attributes.system.shell must be a dictionary" },
+        { "{\"options\": \"buffer\"}",
+          "attributes.system.shell.options must be a dictionary" },
+        { "{\"options\": null}",
+          "attributes.system.shell.options must be a dictionary" },
+        { "{\"options\": []}",
+          "attributes.system.shell.options must be a dictionary" },
+    };
+    char *argv[] = { "true" };
+
+    for (size_t i = 0; i < ARRAY_SIZE (cases); i++) {
+        flux_jobspec1_t *jobspec;
+        flux_jobspec1_error_t error = { 0 };
+        json_t *shell = NULL;
+        int rc;
+
+        if (!(jobspec = flux_jobspec1_from_command (1, argv, NULL,
+                                                   1, 1, 1, 0, 5.0))
+            || !(shell = json_loads (cases[i].json, JSON_DECODE_ANY, NULL)))
+            BAIL_OUT ("cannot create shell validation test jobspec");
+        if (flux_jobspec1_attr_pack (jobspec, "system.shell", "O", shell) < 0)
+            BAIL_OUT ("cannot set system.shell");
+        rc = flux_jobspec1_attr_check (jobspec, &error);
+        ok (cases[i].error
+                ? rc < 0 && streq (error.text, cases[i].error)
+                : rc == 0,
+            "system.shell=%s is %s",
+            cases[i].json,
+            cases[i].error ? "invalid with expected error" : "valid");
+        json_decref (shell);
+        flux_jobspec1_destroy (jobspec);
+    }
+}
+
 void check_bad_args (void)
 {
     char *argv[] = {"this", "is", "a", "test"};
@@ -421,10 +560,13 @@ int main (int argc, char *argv[])
 
     check_stdio_cwd ();
     check_env ();
+    check_attr_power ();
     check_jobspec ();
     check_attr ();
+    check_attr_carbon ();
     check_encoding ();
     check_bad_args ();
+    check_attr_shell ();
 
     done_testing ();
     return 0;

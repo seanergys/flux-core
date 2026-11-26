@@ -22,7 +22,9 @@
 #include "src/common/librlist/rnode.h"
 #include "src/common/libccan/ccan/str/str.h"
 #include "src/common/libjob/jj.h"
+#include "src/common/libjob/jobspec1_carbon.h"
 #include "src/common/libjob/idf58.h"
+#include "src/common/libjob/jobspec1_power.h"
 #include "src/common/libutil/jpath.h"
 #include "ccan/str/str.h"
 
@@ -64,8 +66,10 @@ struct job *job_create (flux_t *h, flux_jobid_t id)
     job->ntasks = -1;
     job->ncores = -1;
     job->duration = -1.0;
+    job->carbon_max_delay = -1.;
     job->nnodes = -1;
     job->expiration = -1.0;
+    job->power_min_percent = -1.0;
     job->wait_status = -1;
     job->result = FLUX_JOB_RESULT_FAILED;
     job->states_mask = FLUX_JOB_STATE_NEW;
@@ -153,6 +157,24 @@ static int parse_jobspec_job_name (struct job *job,
     return 0;
 }
 
+/* Keep the defaults when an optional declaration in a saved jobspec is bad. */
+static void parse_jobspec_carbon (struct job *job)
+{
+    flux_jobspec1_error_t error;
+    json_t *attributes = json_object_get (job->jobspec, "attributes");
+    json_t *system = json_object_get (attributes, "system");
+    json_t *carbon = json_object_get (system, "carbon");
+
+    if (carbon
+        && jobspec1_parse_carbon (carbon,
+                                  &job->carbon_aware,
+                                  &job->carbon_max_delay,
+                                  &error) < 0)
+        flux_log (job->h, LOG_ERR,
+                  "%s: job %s invalid jobspec: %s",
+                  __FUNCTION__, idf58 (job->id), error.text);
+}
+
 static int parse_attributes_dict (struct job *job)
 {
     json_error_t error;
@@ -203,6 +225,7 @@ static int parse_attributes_dict (struct job *job)
         return -1;
     }
 
+    parse_jobspec_carbon (job);
     return 0;
 }
 
@@ -323,10 +346,32 @@ static int parse_jobspec_ncores (struct job *job, struct jj_counts *jj)
     return 0;
 }
 
+/* Keep the defaults when an optional declaration in a saved jobspec is bad. */
+static void parse_jobspec_power (struct job *job)
+{
+    flux_jobspec1_error_t error;
+    json_t *attributes = json_object_get (job->jobspec, "attributes");
+    json_t *system = json_object_get (attributes, "system");
+    json_t *power = json_object_get (system, "power");
+
+    if (power
+        && jobspec1_parse_power (power,
+                                 &job->power_aware,
+                                 &job->power_min_percent,
+                                 &error) < 0)
+        flux_log (job->h, LOG_ERR,
+                  "%s: job %s invalid jobspec: %s",
+                  __FUNCTION__, idf58 (job->id), error.text);
+}
+
 static int load_jobspec (struct job *job, const char *s, bool allow_nonfatal)
 {
     json_error_t error;
+    job->power_aware = 0;
+    job->power_min_percent = -1.0;
 
+    job->carbon_aware = 0;
+    job->carbon_max_delay = -1.;
     if (!(job->jobspec = json_loads (s, 0, &error))) {
         flux_log (job->h, LOG_ERR,
                   "%s: job %s invalid jobspec: %s",
@@ -339,9 +384,15 @@ static int load_jobspec (struct job *job, const char *s, bool allow_nonfatal)
 static int parse_jobspec (struct job *job, bool allow_nonfatal)
 {
     struct jj_counts jj;
+    job->power_aware = 0;
+    job->power_min_percent = -1.0;
 
+    job->carbon_aware = 0;
+    job->carbon_max_delay = -1.;
     if (parse_attributes_dict (job) < 0)
         goto nonfatal_error;
+
+    parse_jobspec_power (job);
 
     if (jj_get_counts_json (job->jobspec, &jj) < 0) {
         flux_log (job->h, LOG_ERR,
