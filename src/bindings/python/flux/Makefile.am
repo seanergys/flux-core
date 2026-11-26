@@ -63,6 +63,7 @@ nobase_fluxpy_PYTHON = \
 	job/frobnicator/frobnicator.py \
 	job/frobnicator/plugins/defaults.py \
 	job/frobnicator/plugins/constraints.py \
+    job/mig_reconfig.py \
 	sdexec/__init__.py \
 	sdexec/map.py \
 	resource/__init__.py \

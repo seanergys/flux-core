@@ -23,7 +23,8 @@ SUBDIRS = \
 	job-exec \
 	overlay \
 	resource \
-	sdbus
+    sdbus \
+    mig-broker-mod
 
 noinst_LTLIBRARIES = libmodule_builtins.la
 

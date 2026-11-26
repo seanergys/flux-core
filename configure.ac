@@ -676,6 +676,7 @@ AC_CONFIG_FILES( \
   src/modules/overlay/Makefile \
   src/modules/resource/Makefile \
   src/modules/sdbus/Makefile \
+  src/modules/mig-broker-mod/Makefile \
   src/test/Makefile \
   etc/Makefile \
   etc/flux-core.pc \

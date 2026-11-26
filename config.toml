@@ -1,0 +1,16 @@
+[resource]
+path = "./resource.json"
+noverify = true
+
+[resource.verify]
+default = "allow-extra"
+
+[queues.8g40gbx1]
+requires = ["8g40gbx1"]
+
+[queues.1g5gbx7]
+requires = ["1g5gbx7"]
+
+[queues.1c7g40gbx7]
+requires = ["1c7g40gbx7"]
+
